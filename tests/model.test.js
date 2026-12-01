@@ -224,6 +224,12 @@ const sidx = M.indexEvents({
 }, true)
 eq(sidx.byDay["2026-10-02"].map(function(r) { return [r.account, r.scheduling] }).sort(),
    [["G", true], ["R", false]], "indexEvents: scheduling per account")
+// A calendar the last sync couldn't read is named in the rail.
+eq(M.indexEvents({ accounts: [{ name: "F", status: "error", error: "Work: the server answered HTTP 500" }],
+                   calendars: [{ account: "F", id: "p", name: "Work", error: "the server answered HTTP 500" },
+                               { account: "F", id: "f", name: "Family" }], events: [] }, true)
+     .calendarList.map(function(c) { return [c.name, c.error] }),
+   [["Family", ""], ["Work", "the server answered HTTP 500"]], "indexEvents: a calendar's sync error")
 
 // Notes: links clickable, everything else escaped.
 eq(M.notesHtml("Join:\nhttps://teams.microsoft.com/meet/1?p=a&b=c.\n<https://aka.ms/x> <b>", "#abc"),

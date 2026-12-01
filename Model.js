@@ -393,7 +393,7 @@ function indexEvents(data, use24h) {
     }
     calendarList.push({ account: cal.account, id: cal.id, ref: cal.account + "/" + cal.id,
                         name: cal.name || cal.id, primary: !!cal.primary, shown: cal.shown !== false,
-                        color: calendars[cal.account + "/" + cal.id].color })
+                        color: calendars[cal.account + "/" + cal.id].color, error: cal.error || "" })
   }
   // The rail's list: by account in their own order, each one's main calendar first.
   calendarList.sort(function(a, b) {

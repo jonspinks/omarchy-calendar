@@ -309,7 +309,8 @@ Item {
                 textFormat: Text.PlainText
                 text: calRow.modelData.account + (calRow.account.status && calRow.account.status !== "ok"
                       ? "  ·  " + (calRow.account.status === "signin" ? "sign-in needed"
-                                   : calRow.account.status === "offline" ? "offline" : "couldn't sync") : "")
+                                   : calRow.account.status === "offline" ? "offline"
+                                   : "couldn't sync" + (calRow.account.error ? ": " + calRow.account.error : "")) : "")
                 color: calRow.account.status && calRow.account.status !== "ok" ? Color.urgent : Qt.darker(layout.fg, 1.25)
                 font.family: layout.fontName
                 font.pixelSize: Style.font.caption
@@ -355,7 +356,8 @@ Item {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: calRow.pending ? calRow.modelData.name + "  …" : calRow.modelData.name
-                color: calRow.modelData.shown ? layout.fg : Qt.darker(layout.fg, 1.8)
+                // A calendar the last sync couldn't read (its old events stay).
+                color: calRow.modelData.error ? Color.urgent : calRow.modelData.shown ? layout.fg : Qt.darker(layout.fg, 1.8)
                 font.family: layout.fontName
                 font.pixelSize: Style.font.bodySmall
               }
