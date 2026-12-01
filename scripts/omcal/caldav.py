@@ -347,9 +347,10 @@ def resource_events(account, cal, data, etag, window, me="", href=""):
     href is the resource's own address, kept on each event for writing back.
 
     An expanded series arrives as one VEVENT per occurrence, each with its
-    RECURRENCE-ID. One still carrying its RRULE is expanded here, with its
-    EXDATEs skipped and any modified occurrence (a VEVENT of the same UID
-    with a RECURRENCE-ID) taking the place of the one it replaces.
+    RECURRENCE-ID. One still carrying its RRULE (or RDATEs) is expanded here:
+    the rule's starts and the RDATEs, less the EXDATEs, with any modified
+    occurrence (a VEVENT of the same UID with a RECURRENCE-ID) taking the
+    place of the one it replaces.
     """
     lo = datetime.fromisoformat(window[0].replace("Z", "+00:00"))
     hi = datetime.fromisoformat(window[1].replace("Z", "+00:00"))
@@ -367,10 +368,12 @@ def resource_events(account, cal, data, etag, window, me="", href=""):
             continue
         span = _length(v, start)
         rrule = v.value("RRULE")
-        if rrule and not v.get("RECURRENCE-ID"):
+        rdates = [t for t in ical.value_times(v.all("RDATE")) if type(t) is type(start)]
+        if (rrule or rdates) and not v.get("RECURRENCE-ID"):
             skip = {ical.instant_key(t) for t in ical.value_times(v.all("EXDATE"))} | overridden
-            starts = [t for t in ical.occurrences(start, rrule, hi, v.value("UID"))
-                      if ical.instant_key(t) not in skip]
+            ruled = ical.occurrences(start, rrule, hi, v.value("UID"), window_start=lo - span) if rrule else [start]
+            starts = sorted({ical.instant_key(t): t for t in ruled + rdates}.values(), key=ical.instant_key)
+            starts = [t for t in starts if ical.instant_key(t) not in skip]
             series = True
         elif not v.get("RECURRENCE-ID") and v.value("UID") in in_series:
             starts, series = [start], True
