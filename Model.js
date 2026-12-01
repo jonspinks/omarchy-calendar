@@ -772,22 +772,34 @@ function reminderText(r, calName, use24h) {
 
 
 // ---- Next up: the meeting on now, or the next one within a week. All-day
-//      and declined events don't count; a meeting counts until it ends.
+//      events, free ones (a block marked free) and declined invitations don't
+//      count; a meeting counts until it ends. Of two on at once, the one that
+//      began last. A block that has been running a while gives way to a
+//      meeting starting within NEXT_SOON minutes, so a 10:00 call and its
+//      Join button aren't hidden behind the 09:00-12:00 focus block it
+//      interrupts.
+var NEXT_SOON = 15
+
 function nextUp(byDay, now, use24h) {
-  var nowMs = now.getTime()
+  var nowMs = now.getTime(), soon = NEXT_SOON * 60000
   var key = keyForDate(now)
   for (var d = 0; d < 8; d++) {
     var rows = byDay[addDays(key, d)] || []
-    var best = null
+    var live = null, next = null
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i]
-      if (r.allDay || r.declined || String(r.start).length === 10) continue
+      if (r.allDay || r.declined || r.busy === false || String(r.start).length === 10) continue
       var s = new Date(r.start).getTime(), e = new Date(r.end).getTime()
       if (e <= nowMs) continue
-      if (!best || s < best.s) best = { row: r, s: s, e: e }
+      // The latest to start, and of two starting together the shorter: a
+      // standup over the focus block that began with it.
+      if (s <= nowMs) { if (!live || s > live.s || s === live.s && e < live.e) live = { row: r, s: s, e: e } }
+      else if (!next || s < next.s) next = { row: r, s: s, e: e }
     }
+    var best = live
+    if (!live || (next && next.s - nowMs <= soon && nowMs - live.s > soon)) best = next || live
     if (best) return { event: best.row, when: nextUpWhen(best.s, best.e, now, use24h), live: best.s <= nowMs,
-                       soon: best.s > nowMs && best.s - nowMs <= 15 * 60000 }
+                       soon: best.s > nowMs && best.s - nowMs <= soon }
   }
   return null
 }

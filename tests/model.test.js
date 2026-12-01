@@ -111,12 +111,27 @@ const by = {}
 by[k] = [{ title: "past", start: at(8, 0), end: at(9, 0) },
          { title: "allday", start: k, end: M.addDays(k, 1), allDay: true },
          { title: "declined", start: at(10, 0), end: at(11, 0), declined: true },
-         { title: "live", start: at(9, 30), end: at(10, 15) },
+         { title: "live", start: at(9, 40), end: at(10, 15) },
          { title: "soon", start: at(10, 0), end: at(10, 30) }]
 let n = M.nextUp(by, now, false)
 eq([n.event.title, n.when, n.live], ["live", "Now · 25 min left", true], "nextUp: on now")
 by[k].splice(3, 1); n = M.nextUp(by, now, false)
 eq([n.event.title, n.when, n.soon], ["soon", "In 10 min", true], "nextUp: soon")
+// A long block on now gives way to a meeting about to start in it.
+by[k] = [{ title: "Deep work", start: at(9, 0), end: at(12, 0) }, { title: "1:1", start: at(10, 0), end: at(10, 30) }]
+n = M.nextUp(by, now, false)
+eq([n.event.title, n.when, n.soon], ["1:1", "In 10 min", true], "nextUp: a meeting about to start beats a long block")
+by[k][1] = { title: "1:1", start: at(10, 30), end: at(11, 0) }
+eq(M.nextUp(by, now, false).event.title, "Deep work", "nextUp: the block while nothing starts soon")
+by[k] = [{ title: "Deep work", start: at(9, 0), end: at(12, 0) }, { title: "Standup", start: at(9, 0), end: at(10, 0) }]
+eq(M.nextUp(by, now, false).event.title, "Standup", "nextUp: of two that began together, the shorter")
+by[k] = [{ title: "Just started", start: at(9, 45), end: at(10, 45) }, { title: "Next", start: at(10, 0), end: at(10, 30) }]
+eq(M.nextUp(by, now, false).event.title, "Just started", "nextUp: a meeting that has only just begun stays")
+by[k] = [{ title: "Conference", start: at(9, 0, -2), end: at(17, 0) }, { title: "Talk", start: at(10, 30), end: at(11, 0) },
+         { title: "Breakout", start: at(9, 30), end: at(10, 30) }]
+eq(M.nextUp(by, now, false).event.title, "Breakout", "nextUp: of two on now, the one that began last")
+by[k] = [{ title: "Free block", start: at(9, 30), end: at(12, 0), busy: false }, { title: "Call", start: at(11, 0), end: at(11, 30) }]
+eq(M.nextUp(by, now, false).event.title, "Call", "nextUp: a free block doesn't count")
 by[k] = []; by[M.addDays(k, 1)] = [{ title: "t", start: at(14, 30, 1), end: at(15, 0, 1) }]
 eq(M.nextUp(by, now, false).when, "Tomorrow · 2:30pm", "nextUp: tomorrow")
 eq(M.nextUp({}, now, false), null, "nextUp: nothing")
