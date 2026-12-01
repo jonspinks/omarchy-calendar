@@ -637,12 +637,27 @@ function dayLayout(events, dayKey) {
     blocks.push({ event: e, top: top, bottom: bottom })
   }
   blocks.sort(function(a, b) { return a.top - b.top || b.bottom - a.bottom })
-  // Greedy columns within each cluster of overlapping events.
+  // Greedy columns within each cluster of overlapping events. Then, as
+  // Google lays them out, each block widens to the right across columns
+  // that are free for its whole length (span): before, every block in a
+  // three-wide cluster kept a third of the day for all of its length, even
+  // a lunch with nothing else beside it.
   var cluster = [], clusterEnd = -1
   function flush() {
     var cols = 0
     for (var k = 0; k < cluster.length; k++) cols = Math.max(cols, cluster[k].column + 1)
-    for (var m = 0; m < cluster.length; m++) cluster[m].columns = cols
+    for (var m = 0; m < cluster.length; m++) {
+      var me = cluster[m]
+      me.columns = cols
+      me.span = 1
+      for (var next = me.column + 1; next < cols; next++) {
+        var taken = false
+        for (var o = 0; o < cluster.length && !taken; o++)
+          taken = cluster[o].column === next && cluster[o].top < me.bottom && cluster[o].bottom > me.top
+        if (taken) break
+        me.span++
+      }
+    }
     cluster = []
   }
   for (var j = 0; j < blocks.length; j++) {
@@ -657,6 +672,20 @@ function dayLayout(events, dayKey) {
     clusterEnd = Math.max(clusterEnd, b.bottom)
   }
   flush()
+  // How far down each block may be drawn before it meets the next one under
+  // it (room, in minutes), so a block drawn taller than its length to fit a
+  // line of text never covers the one after it: back-to-back 15-minute
+  // events used to overlap each other's titles.
+  for (var r = 0; r < blocks.length; r++) {
+    var a = blocks[r]
+    a.room = 24 * 60 - a.top
+    var aFrom = a.column / a.columns, aTo = (a.column + a.span) / a.columns
+    for (var q = 0; q < blocks.length; q++) {
+      var u = blocks[q]
+      if (u === a || u.top <= a.top) continue
+      if (u.column / u.columns < aTo && (u.column + u.span) / u.columns > aFrom) a.room = Math.min(a.room, u.top - a.top)
+    }
+  }
   return blocks
 }
 

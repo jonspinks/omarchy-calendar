@@ -508,8 +508,17 @@ Item {
               x: lifted ? Style.space(2) + dragDays * grid.colWidth : Style.space(2) + modelData.column * slot
               y: (previewTop - grid.hours.first * 60) / 60 * grid.hourHeight + 1
               z: lifted ? 10 : 0
-              width: lifted ? dayCol.width - Style.space(4) : slot - Style.space(2)
-              height: Math.max(Style.space(16), (previewBottom - previewTop) / 60 * grid.hourHeight - 2)
+              width: lifted ? dayCol.width - Style.space(4) : modelData.span * slot - Style.space(2)
+              // At least a line of text tall, where that doesn't run into the
+              // next block (modelData.room).
+              readonly property real lengthHeight: (previewBottom - previewTop) / 60 * grid.hourHeight
+              readonly property real roomHeight: lifted ? Infinity : modelData.room / 60 * grid.hourHeight
+              // Never below a pixel: a minute-long event right before another
+              // has under 2 px of either.
+              height: Math.max(1, Math.max(lengthHeight, Math.min(Style.space(16), roomHeight)) - 2)
+              // Too short for two lines: title and start on one, as Google
+              // writes them, small enough to fit.
+              readonly property bool oneLine: height < Style.space(30) && !lifted
               radius: Style.cornerRadius
               color: Qt.rgba(Qt.color(ev.color).r, Qt.color(ev.color).g, Qt.color(ev.color).b, (blockMouse.containsMouse || lifted) ? 0.42 : 0.28)
               border.width: lifted ? Style.normalBorderWidth : 0
@@ -528,19 +537,23 @@ Item {
                 anchors.fill: parent
                 anchors.leftMargin: Style.space(6)
                 anchors.rightMargin: joinIcon.visible ? joinIcon.width + Style.space(4) : Style.space(3)
-                anchors.topMargin: Style.space(2)
+                anchors.topMargin: block.oneLine ? 0 : Style.space(2)
                 Text {
                   width: parent.width
+                  height: block.oneLine ? block.height : implicitHeight
+                  verticalAlignment: Text.AlignVCenter
                   textFormat: Text.PlainText
                   elide: Text.ElideRight
-                  text: block.ev.title
+                  text: block.oneLine && block.ev.label.indexOf(" – ") > 0
+                        ? block.ev.title + ", " + block.ev.label.split(" – ")[0] : block.ev.title
                   color: grid.foreground
                   font.family: grid.fontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: block.oneLine ? Math.max(8, Math.min(Style.font.caption, Math.floor(block.height) - 1))
+                                                : Style.font.caption
                   font.strikeout: block.ev.declined
                 }
                 Text {
-                  visible: block.height > Style.space(32) || block.lifted
+                  visible: !block.oneLine
                   width: parent.width
                   textFormat: Text.PlainText
                   elide: Text.ElideRight
