@@ -14,7 +14,7 @@ from unittest import mock
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-from omcal import auth, caldav, edit, ical, sync  # noqa: E402
+from omcal import auth, caldav, edit, ical, sync, winzones  # noqa: E402
 
 HOME = "https://caldav.example.com/dav/calendars/user/me@example.com/"
 CAL = {"id": "work", "href": HOME + "work/", "editable": False, "ctag": "c1"}
@@ -100,6 +100,10 @@ DTSTART:19700308T020000
 SUMMARY:should never be read
 END:DAYLIGHT
 END:VTIMEZONE"""
+
+
+def utc(t):
+    return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def events(data, window=WINDOW, cal=CAL):
@@ -243,10 +247,29 @@ class Parsing(unittest.TestCase):
         self.assertEqual((e["organizer"], e["editable"]), (False, False))
 
     def test_unknown_zone_falls_back_to_local(self):
-        t = ical.parse_time("20261002T090000", "Central Standard Time")
+        with mock.patch.object(ical, "warn") as warn:
+            t = ical.parse_time("20261002T090000", "Customized Time Zone (test)")
+            ical.parse_time("20261003T090000", "Customized Time Zone (test)")
         self.assertEqual(t.utcoffset(), datetime(2026, 10, 2, 9).astimezone().utcoffset())
+        warn.assert_called_once()   # said once, not for every event
         self.assertEqual(ical.parse_time("20261002T090000", "/mozilla.org/20050126_1/America/Chicago").tzinfo,
                          ZoneInfo("America/Chicago"))
+
+    def test_windows_zone_names(self):
+        # Outlook's ids and display names: the instant, whatever zone this machine is in.
+        for tzid, instant in (("GMT Standard Time", "2026-12-11T10:00:00Z"),
+                              ("Pacific Standard Time", "2026-12-11T18:00:00Z"),
+                              ("W. Europe Standard Time", "2026-12-11T09:00:00Z"),
+                              ("(UTC+01:00) Amsterdam, Berlin, Bern, Rome, Stockholm, Vienna", "2026-12-11T09:00:00Z"),
+                              ("(GMT-08:00) Pacific Time (US & Canada)", "2026-12-11T18:00:00Z")):
+            self.assertEqual(utc(ical.parse_time("20261211T100000", tzid)), instant, tzid)
+        # London's summer time too, not a fixed offset.
+        self.assertEqual(utc(ical.parse_time("20260710T100000", "GMT Standard Time")), "2026-07-10T09:00:00Z")
+        self.assertEqual(ical.zone_name("Customized Time Zone"), "")
+        # Every Windows zone has a display name too, Central Asia's old and new.
+        self.assertEqual(set(winzones.DISPLAY.values()) >= set(winzones.WINDOWS.values()), True)
+        self.assertEqual([ical.zone_name(x) for x in ("(UTC+06:00) Astana", "(UTC+06:00) Bishkek")],
+                         ["Asia/Bishkek", "Asia/Bishkek"])
 
     def test_outside_the_window_is_dropped(self):
         self.assertEqual(events(["BEGIN:VEVENT\nUID:x\nDTSTART:20270101T120000Z\nEND:VEVENT"]), [])
