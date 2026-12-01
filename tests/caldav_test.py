@@ -340,9 +340,75 @@ class Series(unittest.TestCase):
     def test_unsupported_rule_gives_the_first_and_says_so(self):
         start = datetime(2026, 10, 1, 9, tzinfo=timezone.utc)
         with mock.patch.object(ical, "warn") as warn:
-            got = ical.occurrences(start, "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1", datetime(2027, 1, 1, tzinfo=timezone.utc))
+            got = ical.occurrences(start, "FREQ=YEARLY;BYWEEKNO=20", datetime(2027, 1, 1, tzinfo=timezone.utc))
         self.assertEqual(got, [start])
         warn.assert_called_once()
+
+    # What edit.py puts in the local copy straight after a write, and what a
+    # calendar the server can't expand shows (caldav.fetch): it has to match
+    # the server's own expansion, not wait for it.
+
+    def test_rdate_exdate_and_overrides_together(self):
+        master = ("BEGIN:VEVENT\nUID:so\nDTSTART;TZID=America/Chicago:20260907T100000\n"
+                  "DTEND;TZID=America/Chicago:20260907T110000\nRRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4\n"
+                  "EXDATE;TZID=America/Chicago:20260914T100000\n"
+                  "RDATE;TZID=America/Chicago:20261002T150000\n"
+                  "RDATE;VALUE=PERIOD:20261009T200000Z/PT1H\nSUMMARY:Standup\nEND:VEVENT")
+        moved = ("BEGIN:VEVENT\nUID:so\nRECURRENCE-ID;TZID=America/Chicago:20260921T100000\n"
+                 "DTSTART;TZID=America/Chicago:20260922T140000\nDTEND;TZID=America/Chicago:20260922T150000\n"
+                 "SUMMARY:Standup (Tuesday)\nEND:VEVENT")
+        got = sorted(events([master, moved]), key=lambda e: e["start"])
+        self.assertEqual([(e["start"], e["title"]) for e in got], [
+            ("2026-09-07T15:00:00Z", "Standup"), ("2026-09-22T19:00:00Z", "Standup (Tuesday)"),
+            ("2026-09-28T15:00:00Z", "Standup"), ("2026-10-02T20:00:00Z", "Standup"),
+            ("2026-10-09T20:00:00Z", "Standup")])
+        self.assertTrue(all(e["seriesId"] == "so" for e in got))
+        self.assertEqual(got[3]["recurrenceId"], "20261002T200000Z")
+
+    def test_rdate_alone_makes_a_series(self):
+        one = ("BEGIN:VEVENT\nUID:rd\nDTSTART:20261001T120000Z\nDTEND:20261001T130000Z\n"
+               "RDATE:20261015T120000Z,20261020T120000Z\nEND:VEVENT")
+        got = sorted(events([one]), key=lambda e: e["start"])
+        self.assertEqual([e["recurrenceId"] for e in got], ["20261001T120000Z", "20261015T120000Z", "20261020T120000Z"])
+
+    def test_weekly_by_monthday_limits_the_days(self):
+        # RFC 5545 doesn't allow it, dateutil reads it as a limit: the 15th, monthly.
+        got = ical.occurrences(date(2026, 1, 15), "FREQ=WEEKLY;BYMONTHDAY=15", date(2027, 1, 1))
+        self.assertEqual(got, [date(2026, m, 15) for m in range(1, 13)])
+        got = ical.occurrences(date(2026, 1, 15), "FREQ=WEEKLY;BYDAY=TH;BYMONTHDAY=15", date(2027, 1, 1))
+        self.assertEqual(got, [date(2026, 1, 15), date(2026, 10, 15)])   # the 15ths that are Thursdays
+
+    def test_bysetpos_last_weekday(self):
+        got = ical.occurrences(datetime(2026, 9, 30, 16, tzinfo=ZoneInfo("America/Chicago")),
+                               "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", datetime(2027, 1, 1, tzinfo=timezone.utc))
+        self.assertEqual([t.date() for t in got], [date(2026, 9, 30), date(2026, 10, 30), date(2026, 11, 30), date(2026, 12, 31)])
+
+    def test_yearly_by_month(self):
+        end = date(2031, 1, 1)
+        # A birthday written the long way, Thanksgiving, and a quarterly first Monday.
+        self.assertEqual(ical.occurrences(date(1990, 1, 15), "FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=15", end)[-2:],
+                         [date(2029, 1, 15), date(2030, 1, 15)])
+        self.assertEqual(ical.occurrences(date(2026, 11, 26), "FREQ=YEARLY;BYMONTH=11;BYDAY=4TH;COUNT=3", end),
+                         [date(2026, 11, 26), date(2027, 11, 25), date(2028, 11, 23)])
+        self.assertEqual(ical.occurrences(date(2026, 1, 5), "FREQ=YEARLY;BYMONTH=1,4,7,10;BYDAY=1MO;COUNT=4", end),
+                         [date(2026, 1, 5), date(2026, 4, 6), date(2026, 7, 6), date(2026, 10, 5)])
+        self.assertEqual(ical.occurrences(date(2026, 3, 9), "FREQ=YEARLY;BYMONTH=3,9;COUNT=3", end),
+                         [date(2026, 3, 9), date(2026, 9, 9), date(2027, 3, 9)])
+
+    def test_daily_on_weekdays_and_monthly_friday_13th(self):
+        got = ical.occurrences(date(2026, 10, 2), "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR;COUNT=3", date(2027, 1, 1))
+        self.assertEqual(got, [date(2026, 10, 2), date(2026, 10, 5), date(2026, 10, 6)])
+        got = ical.occurrences(date(2026, 1, 1), "FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13", date(2027, 12, 31))
+        self.assertEqual(got, [date(2026, 2, 13), date(2026, 3, 13), date(2026, 11, 13), date(2027, 8, 13)])
+
+    def test_a_series_begun_long_ago_still_reaches_the_window(self):
+        old = ("BEGIN:VEVENT\nUID:od\nDTSTART;TZID=America/Chicago:20100101T070000\n"
+               "DTEND;TZID=America/Chicago:20100101T073000\nRRULE:FREQ=DAILY\nEND:VEVENT")
+        got = events([old])
+        self.assertEqual(len(got), 61)   # every day of September and October 2026
+        self.assertEqual(min(e["start"] for e in got), "2026-09-01T12:00:00Z")
+        weekly = ("BEGIN:VEVENT\nUID:ow\nDTSTART;VALUE=DATE:19950103\nRRULE:FREQ=WEEKLY;INTERVAL=2\nEND:VEVENT")
+        self.assertEqual(len(events([weekly])), 5)   # every other Tuesday: 1, 15, 29 Sep, 13, 27 Oct
 
     def test_endless_rule_stops(self):
         start = datetime(2000, 1, 1, tzinfo=timezone.utc)
