@@ -360,6 +360,12 @@ eq(hhmm(dt.end), "12 11:00", "dragTimes: resize snaps the end")
 eq([M.draggable({ editable: true, organizer: true }), M.draggable({ editable: true, organizer: false }),
     M.draggable({ editable: false, organizer: true }), M.draggable({ editable: true, organizer: true, allDay: true })],
    [true, false, false, false], "draggable: your own timed events only")
+// On a server that doesn't schedule, someone else's meeting is editable, and
+// yours to drag and move (caldav.normalise); elsewhere it isn't.
+eq([M.draggable({ editable: true, organizer: false, scheduling: false }),
+    M.movable({ editable: true, organizer: false, scheduling: false }),
+    M.draggable({ editable: true, organizer: false, scheduling: true })],
+   [true, true, false], "draggable and movable: any editable event where the server doesn't schedule")
 const dragEv = { uid: "Google/c/abc", account: "Google", calendar: "c", title: "Standup", location: "",
                  start: "2026-11-12T09:00:00-05:00", end: "2026-11-12T09:30:00-05:00", busy: true, guests: [] }
 eq(M.dragArgs(dragEv, when(2026, 11, 13, 14, 0), when(2026, 11, 13, 14, 30)).args,
@@ -397,6 +403,10 @@ eq(M.moveNote(rev, "P/primary", quiet), "It is copied to the new calendar, and g
    "moveNote: out of an account that sends no cancellations")
 eq(M.moveNote(rev, "S/main", quiet.concat([{ value: "S/main", provider: "caldav", scheduling: false }])),
    "It is copied to the new calendar without its guests, and this one deleted.", "moveNote: no mail either side")
+// Someone else's meeting (movable where the server doesn't schedule) goes without its guests.
+eq(M.moveNote(Object.assign({}, rev, { organizer: false }), "P/primary", quiet),
+   "It is copied to the new calendar without its guests, and this one deleted.",
+   "moveNote: someone else's meeting isn't re-sent to its guests")
 
 // Bounded day indexing (marketplace review #14402): one event can claim any span.
 const bw = { from: "2026-10-12", to: "2027-03-18" }

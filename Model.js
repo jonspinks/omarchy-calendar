@@ -872,10 +872,18 @@ function eventDraft(ev) {
   return d
 }
 
-// ---- Moving to another calendar. Only an event you organise, and not a
-//      repeating one (calendar-ctl update --calendar, see edit.move).
+// Whether an event is yours to move or drag: one you organise, or any event
+// on a server that doesn't schedule, where nobody else holds a copy to keep
+// in step (caldav.normalise makes those editable). An invitation's time is
+// otherwise the organiser's to change.
+function ownsTime(ev) {
+  return !!ev && !!ev.editable && (!!ev.organizer || ev.scheduling === false)
+}
+
+// ---- Moving to another calendar. Only an event you own (ownsTime), and not
+//      a repeating one (calendar-ctl update --calendar, see edit.move).
 function movable(ev) {
-  return !!ev && !!ev.editable && !!ev.organizer && !ev.recurring
+  return ownsTime(ev) && !ev.recurring
 }
 
 // What a move does to the guests, said before Save; "" when nothing to say.
@@ -895,6 +903,9 @@ function moveNote(ev, toRef, calendars) {
   if (provider === "google" && to === ev.account) return ""
   var others = (ev.guests || []).filter(function(g) { return !g.me && !g.organizer && !g.room })
   var cancels = ev.scheduling !== false
+  // Someone else's meeting (movable where the server doesn't schedule) goes
+  // without its guests: they never heard of it from you.
+  invites = invites && !!ev.organizer
   if (!others.length) return "It is copied to the new calendar, and this one deleted."
   if (invites && cancels) return "Guests get a new invitation, and a cancellation for this one."
   if (invites) return "It is copied to the new calendar, and guests get an invitation to it."
@@ -905,10 +916,9 @@ function moveNote(ev, toRef, calendars) {
 // ---- Dragging in the hour grid. A block moves by whole days across columns
 //      and by 15-minute steps down them; its bottom edge stretches the end.
 
-// Only events you organise on a calendar you can write to: an invitation's
-// time is the organiser's to change.
+// Timed events you own (ownsTime).
 function draggable(ev) {
-  return !!ev && !ev.allDay && !!ev.editable && !!ev.organizer
+  return !ev.allDay && ownsTime(ev)
 }
 
 var SNAP = 15 * 60000

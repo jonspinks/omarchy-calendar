@@ -306,7 +306,8 @@ def _resource(a, cid, href, stored):
         cal = (st.get("calendars") or {}).get(cid)
         if stored and cal:
             window = st.get("window") or sync.window_now()[1]
-            for x in caldav.resource_events(a["name"], cal, stored[0], stored[1], window, a.get("email", ""), href):
+            for x in caldav.resource_events(a["name"], cal, stored[0], stored[1], window, a.get("email", ""), href,
+                                            st.get("scheduling", True) is not False):
                 events[x["uid"]] = x
         st["events"] = events
         sync.write_private(path, st)
@@ -405,7 +406,9 @@ def move(uid, ref):
     ta, tcal = calendar_of(ref)
     if ta["name"] == a["name"] and tcal["id"] == e["calendar"]:
         return uid
-    if not (e.get("editable") and e.get("organizer")):
+    # Yours, or on a server that doesn't schedule, where every event can be
+    # edited (caldav.normalise).
+    if not (e.get("editable") and (e.get("organizer") or not schedules(a))):
         raise EditError("only an event you organise can move to another calendar")
     if e.get("recurring") or e.get("seriesId"):
         raise EditError("a repeating event can't move to another calendar from here")
@@ -426,10 +429,12 @@ def move(uid, ref):
     if e.get("guestsHidden") or (e.get("guestTotal") or 0) > len(guests):
         raise EditError("this event's guest list isn't all here, so it can't be copied to another calendar")
     # A copy into an account whose server doesn't schedule can't invite
-    # anyone, so it goes without its guests.
+    # anyone, so it goes without its guests; so does a copy of someone else's
+    # meeting (from a server that doesn't schedule): they never heard of it
+    # from you, and shouldn't now.
     invite = [g["email"] for g in guests
               if g.get("email") and not g.get("me") and not g.get("organizer") and not g.get("room")
-              and schedules(ta)]
+              and schedules(ta) and e.get("organizer")]
     notes = e.get("notes")
     if a["provider"] == "microsoft" and notes is None:
         ev = auth.send_json("GET", GRAPH + "/me/calendars/%s/events/%s?$select=body" % (q(e["calendar"]), q(eid)),

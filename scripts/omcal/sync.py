@@ -99,12 +99,12 @@ def sync_account(a, full, log):
                 stale = a["provider"] == "google" and now - prev.get("fullAt", 0) > GOOGLE_FULL_EVERY
                 whole = full or moved or not cursor or stale
                 try:
-                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None if whole else cursor)
+                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None if whole else cursor, st)
                 except (graph.DeltaExpired, auth.HttpError) as e:
                     if whole or (isinstance(e, auth.HttpError) and e.code != 410):
                         raise
                     whole = True
-                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None)
+                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None, st)
                 if whole:
                     st["events"] = {u: e for u, e in st["events"].items() if e["calendar"] != cal["id"]}
                 for u in removed:
@@ -144,12 +144,13 @@ def with_notes(fresh, stored):
     return fresh
 
 
-def _fetch(a, prov, tok, cal, window, cursor):
+def _fetch(a, prov, tok, cal, window, cursor, st):
     if prov is google:
         events, removed, at = google.fetch(a["name"], tok, cal, window, cursor)
         return events, removed, google.since(at)
     if prov is caldav:
-        return caldav.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""))
+        return caldav.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""),
+                            st.get("scheduling", True) is not False)
     return graph.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""))
 
 

@@ -228,6 +228,20 @@ class Parsing(unittest.TestCase):
                       "ATTENDEE:mailto:alias@example.com\nEND:VEVENT"])
         self.assertEqual((e["response"], e["organizer"]), ("none", False))
 
+    def test_everything_is_editable_where_the_server_sends_no_mail(self):
+        # Radicale: an imported meeting organised by another address, and
+        # someone else's invitation, are both just your copy to change. The
+        # organiser stays the organiser, and your answer stays yours.
+        def read(cal, me=""):
+            return caldav.resource_events("R", cal, ics(MEETING, extra=CHICAGO), '"e1"', WINDOW, me, "", False)
+        [e] = read(dict(CAL, editable=True))
+        self.assertEqual((e["organizer"], e["editable"], e["response"]), (False, True, "none"))
+        self.assertEqual(e["guestTotal"], 4)   # the guest list is still shown as it is
+        [e] = read(dict(CAL, editable=True), ME)
+        self.assertEqual((e["organizer"], e["editable"], e["response"]), (False, True, "tentative"))
+        [e] = read(dict(CAL, editable=False))   # a read-only mirror stays read-only
+        self.assertEqual((e["organizer"], e["editable"]), (False, False))
+
     def test_unknown_zone_falls_back_to_local(self):
         t = ical.parse_time("20261002T090000", "Central Standard Time")
         self.assertEqual(t.utcoffset(), datetime(2026, 10, 2, 9).astimezone().utcoffset())
@@ -376,6 +390,14 @@ class Syncing(unittest.TestCase):
             self.assertEqual((self.reports, st["events"]["F/work/o"]["organizer"]), (2, True))
             self.run_sync("c1", mine)
             self.assertEqual(self.reports, 2)
+
+    def test_a_server_without_scheduling_makes_every_event_editable(self):
+        self.cal["editable"] = True
+        with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)), \
+                mock.patch.object(caldav, "schedules", return_value=False):
+            st = self.run_sync("c1", [MEETING])
+        e = st["events"]["F/work/meet-1@example.com"]
+        self.assertEqual((st["scheduling"], e["organizer"], e["editable"]), (False, False, True))
 
     def test_into_events_json(self):
         with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)):
