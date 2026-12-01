@@ -9,7 +9,7 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
   " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotStart," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
-  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS }")()
+  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS, dayLayout }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -104,12 +104,27 @@ const by = {}
 by[k] = [{ title: "past", start: at(8, 0), end: at(9, 0) },
          { title: "allday", start: k, end: M.addDays(k, 1), allDay: true },
          { title: "declined", start: at(10, 0), end: at(11, 0), declined: true },
-         { title: "live", start: at(9, 30), end: at(10, 15) },
+         { title: "live", start: at(9, 40), end: at(10, 15) },
          { title: "soon", start: at(10, 0), end: at(10, 30) }]
 let n = M.nextUp(by, now, false)
 eq([n.event.title, n.when, n.live], ["live", "Now · 25 min left", true], "nextUp: on now")
 by[k].splice(3, 1); n = M.nextUp(by, now, false)
 eq([n.event.title, n.when, n.soon], ["soon", "In 10 min", true], "nextUp: soon")
+// A long block on now gives way to a meeting about to start in it.
+by[k] = [{ title: "Deep work", start: at(9, 0), end: at(12, 0) }, { title: "1:1", start: at(10, 0), end: at(10, 30) }]
+n = M.nextUp(by, now, false)
+eq([n.event.title, n.when, n.soon], ["1:1", "In 10 min", true], "nextUp: a meeting about to start beats a long block")
+by[k][1] = { title: "1:1", start: at(10, 30), end: at(11, 0) }
+eq(M.nextUp(by, now, false).event.title, "Deep work", "nextUp: the block while nothing starts soon")
+by[k] = [{ title: "Deep work", start: at(9, 0), end: at(12, 0) }, { title: "Standup", start: at(9, 0), end: at(10, 0) }]
+eq(M.nextUp(by, now, false).event.title, "Standup", "nextUp: of two that began together, the shorter")
+by[k] = [{ title: "Just started", start: at(9, 45), end: at(10, 45) }, { title: "Next", start: at(10, 0), end: at(10, 30) }]
+eq(M.nextUp(by, now, false).event.title, "Just started", "nextUp: a meeting that has only just begun stays")
+by[k] = [{ title: "Conference", start: at(9, 0, -2), end: at(17, 0) }, { title: "Talk", start: at(10, 30), end: at(11, 0) },
+         { title: "Breakout", start: at(9, 30), end: at(10, 30) }]
+eq(M.nextUp(by, now, false).event.title, "Breakout", "nextUp: of two on now, the one that began last")
+by[k] = [{ title: "Free block", start: at(9, 30), end: at(12, 0), busy: false }, { title: "Call", start: at(11, 0), end: at(11, 30) }]
+eq(M.nextUp(by, now, false).event.title, "Call", "nextUp: a free block doesn't count")
 by[k] = []; by[M.addDays(k, 1)] = [{ title: "t", start: at(14, 30, 1), end: at(15, 0, 1) }]
 eq(M.nextUp(by, now, false).when, "Tomorrow · 2:30pm", "nextUp: tomorrow")
 eq(M.nextUp({}, now, false), null, "nextUp: nothing")
@@ -124,6 +139,25 @@ eq(back.length, 1, "snooze: due")
 eq(M.reminderText(back[0], "Work", false).body.indexOf("snoozed · "), 0, "snooze: labelled")
 eq(M.dueSnoozes({ events: [Object.assign({}, se, { end: iso(t - 1) })] }, { "snooze:a/c/1": t - 1 }, t).length, 0, "snooze: not after the end")
 
+
+// What a reminder says about when.
+const rem = (start, end, allDay, nowD) => {
+  const e = { uid: "u", title: "T", allDay: allDay, start: start, end: end, join: null, webLink: "" }
+  const s = allDay ? new Date(start + "T00:00:00").getTime() : new Date(start).getTime()
+  return M.reminderText({ id: "u@1", event: e, minutes: Math.round((s - nowD.getTime()) / 60000) }, "Family", true).body
+}
+const loc = (d, h, m) => new Date(2026, 11, d, h, m || 0).toISOString()
+eq([rem("2026-12-05", "2026-12-06", true, new Date(2026, 11, 4, 9, 0)),
+    rem(loc(5, 9), loc(5, 10), false, new Date(2026, 11, 4, 9, 0)),
+    rem(loc(4, 23), loc(4, 23, 30), false, new Date(2026, 11, 4, 8, 0)),
+    rem(loc(4, 10, 30), loc(4, 11), false, new Date(2026, 11, 4, 9, 0)),
+    rem(loc(4, 9, 10), loc(4, 10), false, new Date(2026, 11, 4, 9, 0)),
+    rem(loc(10, 9), loc(10, 10), false, new Date(2026, 11, 7, 9, 0)),
+    rem(loc(14, 9), loc(14, 10), false, new Date(2026, 11, 4, 9, 0)),
+    rem("2026-12-04", "2026-12-05", true, new Date(2026, 11, 4, 9, 0))].map(b => b.split(" · ").slice(0, 2).join(" · ")),
+   ["tomorrow · All day", "tomorrow · 09:00 – 10:00", "in 15 h · 23:00 – 23:30", "in 1 h 30 min · 10:30 – 11:00",
+    "in 10 min · 09:10 – 10:00", "on Thursday · 09:00 – 10:00", "on 14 Dec · 09:00 – 10:00", "today · All day"],
+   "reminderText: hours, tomorrow and a day, not 900 or 1440 minutes")
 
 // Guests.
 const guests = [
@@ -190,7 +224,12 @@ eq(M.viewDays("days", "2026-10-30", 1, 3), ["2026-10-30", "2026-10-31", "2026-11
 eq(M.viewDays("days", "2026-10-25", 1).length, 4, "days: four when unset")
 eq([M.daysCount("2"), M.daysCount(9), M.daysCount(1), M.daysCount("x"), M.daysCount(undefined)], [2, 7, 2, 4, 4], "days: 2 to 7, else 4")
 eq([M.stepAnchor("days", "2026-10-25", 1, 4), M.stepAnchor("days", "2026-10-25", -1, 3)], ["2026-10-29", "2026-10-22"], "days: steps by the days shown")
-eq(M.rangeTitle("days", "2026-10-25", 1, 4), "25 Oct – 28 Oct", "days: title")
+eq(M.rangeTitle("days", "2026-10-25", 1, 4), "25 Oct – 28 Oct 2026", "days: title")
+eq(M.rangeTitle("days", "2026-12-30", 1, 4), "30 Dec 2026 – 2 Jan 2027", "days: title over New Year")
+eq([M.rangeTitle("week", "2026-12-01", 0), M.rangeTitle("week", "2026-12-30", 1), M.rangeTitle("workweek", "2026-12-30", 1),
+    M.rangeTitle("day", "2026-12-01", 1)],
+   ["Week 49 · 29 Nov – 5 Dec 2026", "Week 53 · 28 Dec 2026 – 3 Jan 2027", "Week 53 · 28 Dec 2026 – 1 Jan 2027", "Tuesday 1 Dec 2026"],
+   "rangeTitle: every view names its year, both when it spans two")
 eq(M.VIEWS.slice(0, 5), ["day", "week", "workweek", "month", "year"], "days: keys 1 to 5 keep their views")
 eq(M.VIEWS[5], "days", "days: key 6")
 // CalDAV is two-way: its events are editable where the event and calendar
@@ -403,6 +442,22 @@ eq(total, 20000, "indexEvents: rows stop at the budget, however many long events
 eq(Date.now() - t0 < 3000, true, "bounded indexing stays quick (" + (Date.now() - t0) + " ms)")
 eq(M.indexWindow({ window: ["2026-10-13T00:00:00Z", "2027-03-17T00:00:00Z"] }), { from: "2026-10-11", to: "2027-03-17" }, "indexWindow: the sync window in local days, a day wider")
 eq(M.indexWindow({ window: ["2000-01-01T00:00:00Z", "9999-01-01T00:00:00Z"] }, new Date(2026, 10, 17)).from, "2026-09-18", "indexWindow: a window too wide is not trusted")
+
+// Overlaps: columns widen into the free ones to their right, and a block's
+// room is how far down it can be drawn before it meets the next.
+const lay = (evs) => M.dayLayout(evs.map(([t, a, b]) => ({ event: t, title: t, start: new Date(2026, 11, 1, Math.floor(a), a % 1 * 60).toISOString(),
+                                                         end: new Date(2026, 11, 1, Math.floor(b), b % 1 * 60).toISOString() })), "2026-12-01")
+  .map(b => [b.event.title, b.column, b.span, b.columns, b.room])
+eq(lay([["Deep work", 9, 12], ["Standup", 9, 9.5], ["Review", 9.25, 10.25], ["1:1", 10, 10.5], ["Lunch", 11.5, 12.5]]), [
+  ["Deep work", 0, 1, 3, 1440 - 540],
+  ["Standup", 1, 1, 3, 60],
+  ["Review", 2, 1, 3, 135],
+  ["1:1", 1, 1, 3, 90],
+  ["Lunch", 1, 2, 3, 1440 - 690]], "dayLayout: lunch widens into the column Review left free")
+eq(lay([["A", 16, 16.25], ["B", 16.25, 16.5], ["C", 16.5, 16.75]]).map(r => [r[0], r[2], r[3], r[4]]),
+   [["A", 1, 1, 15], ["B", 1, 1, 15], ["C", 1, 1, 1440 - 990]], "dayLayout: back to back, each may only grow to the next")
+eq(lay([["Wide", 9, 10], ["Narrow", 9, 9.5], ["After", 9.5, 10]]).map(r => [r[0], r[1], r[2]]),
+   [["Wide", 0, 1], ["Narrow", 1, 1], ["After", 1, 1]], "dayLayout: no widening into a column in use")
 
 if (failed) { console.log(failed + " failed"); process.exit(1) }
 console.log("all passed")

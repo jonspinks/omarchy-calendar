@@ -16,6 +16,8 @@ Item {
   property var days: []            // day keys, left to right
   property var byDay: ({})
   property string todayKey: ""
+  // Ringed in the header, as in the month views (Model.dayMark); "" for none.
+  property string selectedKey: ""
   property bool use24h: false
   property color foreground: Color.foreground
   property string fontFamily: Style.font.family
@@ -104,7 +106,7 @@ Item {
   Row {
     id: header
     x: grid.gutter
-    height: Style.space(34)
+    height: Style.space(38)
 
     Repeater {
       model: grid.days
@@ -113,12 +115,12 @@ Item {
         id: head
         required property var modelData
         readonly property date date: Model.keyToDate(modelData)
+        readonly property string mark: Model.dayMark(modelData === grid.todayKey, modelData === grid.selectedKey)
+        objectName: "head " + modelData
         width: grid.colWidth
         height: header.height
         radius: Style.cornerRadius
         color: headMouse.containsMouse ? Style.hoverFillFor(grid.foreground, Color.accent) : "transparent"
-        border.width: modelData === grid.todayKey ? Style.spacing.hairline : 0
-        border.color: Style.normalBorderFor(grid.foreground, Color.accent)
 
         Column {
           anchors.centerIn: parent
@@ -132,14 +134,26 @@ Item {
             font.letterSpacing: 1
             font.bold: true
           }
-          Text {
+          // The date: today in an accent disc, the selected day ringed.
+          Rectangle {
+            objectName: "mark"
             anchors.horizontalCenter: parent.horizontalCenter
-            textFormat: Text.PlainText
-            text: head.date.getDate()
-            color: grid.foreground
-            font.family: grid.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: head.modelData === grid.todayKey
+            width: Math.max(height, dateText.implicitWidth + Style.space(8))
+            height: Style.space(20)
+            radius: height / 2
+            color: head.mark === "today" ? Color.accent : "transparent"
+            border.width: head.mark === "selected" ? Math.max(1, Style.space(1.5)) : 0
+            border.color: Color.accent
+            Text {
+              id: dateText
+              anchors.centerIn: parent
+              textFormat: Text.PlainText
+              text: head.date.getDate()
+              color: head.mark === "today" ? Color.background : grid.foreground
+              font.family: grid.fontFamily
+              font.pixelSize: Style.font.body
+              font.bold: head.mark !== ""
+            }
           }
         }
 
@@ -177,11 +191,15 @@ Item {
           model: allDayCol.items.slice(0, allDayCol.items.length > 3 ? 2 : 3)
 
           Rectangle {
+            id: allDayChip
             required property var modelData
+            objectName: "allday " + allDayCol.modelData + " " + modelData.uid
             width: allDayCol.width - Style.space(3)
             height: Style.space(18)
             radius: Style.cornerRadius
-            color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b, 0.28)
+            // Brighter under the pointer, as a block in the hours is.
+            color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b,
+                           allDayMouse.containsMouse ? 0.45 : 0.28)
             opacity: modelData.declined ? 0.5 : 1
 
             Text {
@@ -198,7 +216,9 @@ Item {
             }
 
             MouseArea {
+              id: allDayMouse
               anchors.fill: parent
+              hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: grid.openEvent(parent.modelData)
             }
@@ -486,8 +506,17 @@ Item {
               x: lifted ? Style.space(2) + dragDays * grid.colWidth : Style.space(2) + modelData.column * slot
               y: (previewTop - grid.hours.first * 60) / 60 * grid.hourHeight + 1
               z: lifted ? 10 : 0
-              width: lifted ? dayCol.width - Style.space(4) : slot - Style.space(2)
-              height: Math.max(Style.space(16), (previewBottom - previewTop) / 60 * grid.hourHeight - 2)
+              width: lifted ? dayCol.width - Style.space(4) : modelData.span * slot - Style.space(2)
+              // At least a line of text tall, where that doesn't run into the
+              // next block (modelData.room).
+              readonly property real lengthHeight: (previewBottom - previewTop) / 60 * grid.hourHeight
+              readonly property real roomHeight: lifted ? Infinity : modelData.room / 60 * grid.hourHeight
+              // Never below a pixel: a minute-long event right before another
+              // has under 2 px of either.
+              height: Math.max(1, Math.max(lengthHeight, Math.min(Style.space(16), roomHeight)) - 2)
+              // Too short for two lines: title and start on one, as Google
+              // writes them, small enough to fit.
+              readonly property bool oneLine: height < Style.space(30) && !lifted
               radius: Style.cornerRadius
               color: Qt.rgba(Qt.color(ev.color).r, Qt.color(ev.color).g, Qt.color(ev.color).b, (blockMouse.containsMouse || lifted) ? 0.42 : 0.28)
               border.width: lifted ? Style.normalBorderWidth : 0
@@ -506,19 +535,23 @@ Item {
                 anchors.fill: parent
                 anchors.leftMargin: Style.space(6)
                 anchors.rightMargin: joinIcon.visible ? joinIcon.width + Style.space(4) : Style.space(3)
-                anchors.topMargin: Style.space(2)
+                anchors.topMargin: block.oneLine ? 0 : Style.space(2)
                 Text {
                   width: parent.width
+                  height: block.oneLine ? block.height : implicitHeight
+                  verticalAlignment: Text.AlignVCenter
                   textFormat: Text.PlainText
                   elide: Text.ElideRight
-                  text: block.ev.title
+                  text: block.oneLine && block.ev.label.indexOf(" – ") > 0
+                        ? block.ev.title + ", " + block.ev.label.split(" – ")[0] : block.ev.title
                   color: grid.foreground
                   font.family: grid.fontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: block.oneLine ? Math.max(8, Math.min(Style.font.caption, Math.floor(block.height) - 1))
+                                                : Style.font.caption
                   font.strikeout: block.ev.declined
                 }
                 Text {
-                  visible: block.height > Style.space(32) || block.lifted
+                  visible: !block.oneLine
                   width: parent.width
                   textFormat: Text.PlainText
                   elide: Text.ElideRight

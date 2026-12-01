@@ -540,11 +540,20 @@ function formatDayLong(key) {
   return WEEKDAYS_LONG[d.getDay()] + ", " + d.getDate() + " " + MONTHS_LONG[d.getMonth()] + " " + d.getFullYear()
 }
 
+// "29 Nov – 5 Dec 2026", or "28 Dec 2026 – 3 Jan 2027" across a new year.
+function spanTitle(firstKey, lastKey) {
+  var a = keyToDate(firstKey).getFullYear(), b = keyToDate(lastKey).getFullYear()
+  return shortDay(firstKey) + (a !== b ? " " + a : "") + " – " + shortDay(lastKey) + " " + b
+}
+
+// The header's title. Every view names its year, as the day and month views
+// did: the week and days views had none, so a week over New Year read
+// "Week 53 · 28 Dec – 3 Jan".
 function rangeTitle(view, anchorKey, weekStart, count) {
   var d = keyToDate(anchorKey)
   if (view === "days") {
     var span = viewDays(view, anchorKey, weekStart, count)
-    return shortDay(span[0]) + " – " + shortDay(span[span.length - 1])
+    return spanTitle(span[0], span[span.length - 1])
   }
   if (view === "day") {
     var names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -557,7 +566,7 @@ function rangeTitle(view, anchorKey, weekStart, count) {
     for (var t = 0; t < days.length; t++)
       if (keyToDate(days[t]).getDay() === 4) { a = keyToDate(days[t]); break }
     return "Week " + isoWeek(a.getFullYear(), a.getMonth(), a.getDate()) + " · "
-      + shortDay(days[0]) + " – " + shortDay(days[days.length - 1])
+      + spanTitle(days[0], days[days.length - 1])
   }
   if (view === "month") return ""
   return String(d.getFullYear())
@@ -578,12 +587,27 @@ function dayLayout(events, dayKey) {
     blocks.push({ event: e, top: (s - dayStart) / 60000, bottom: (en - dayStart) / 60000 })
   }
   blocks.sort(function(a, b) { return a.top - b.top || b.bottom - a.bottom })
-  // Greedy columns within each cluster of overlapping events.
+  // Greedy columns within each cluster of overlapping events. Then, as
+  // Google lays them out, each block widens to the right across columns
+  // that are free for its whole length (span): before, every block in a
+  // three-wide cluster kept a third of the day for all of its length, even
+  // a lunch with nothing else beside it.
   var cluster = [], clusterEnd = -1
   function flush() {
     var cols = 0
     for (var k = 0; k < cluster.length; k++) cols = Math.max(cols, cluster[k].column + 1)
-    for (var m = 0; m < cluster.length; m++) cluster[m].columns = cols
+    for (var m = 0; m < cluster.length; m++) {
+      var me = cluster[m]
+      me.columns = cols
+      me.span = 1
+      for (var next = me.column + 1; next < cols; next++) {
+        var taken = false
+        for (var o = 0; o < cluster.length && !taken; o++)
+          taken = cluster[o].column === next && cluster[o].top < me.bottom && cluster[o].bottom > me.top
+        if (taken) break
+        me.span++
+      }
+    }
     cluster = []
   }
   for (var j = 0; j < blocks.length; j++) {
@@ -598,6 +622,20 @@ function dayLayout(events, dayKey) {
     clusterEnd = Math.max(clusterEnd, b.bottom)
   }
   flush()
+  // How far down each block may be drawn before it meets the next one under
+  // it (room, in minutes), so a block drawn taller than its length to fit a
+  // line of text never covers the one after it: back-to-back 15-minute
+  // events used to overlap each other's titles.
+  for (var r = 0; r < blocks.length; r++) {
+    var a = blocks[r]
+    a.room = 24 * 60 - a.top
+    var aFrom = a.column / a.columns, aTo = (a.column + a.span) / a.columns
+    for (var q = 0; q < blocks.length; q++) {
+      var u = blocks[q]
+      if (u === a || u.top <= a.top) continue
+      if (u.column / u.columns < aTo && (u.column + u.span) / u.columns > aFrom) a.room = Math.min(a.room, u.top - a.top)
+    }
+  }
   return blocks
 }
 
@@ -612,6 +650,14 @@ function hourRange(dayKeys, byDay) {
     }
   }
   return { first: first, last: last }
+}
+
+// How a day is marked, the same in every view: today in a filled accent
+// disc, the selected day (when it isn't today) in an accent ring. "today",
+// "selected" or "". The rail's small month had them the other way round
+// from the month and year views beside it.
+function dayMark(isToday, isSelected) {
+  return isToday ? "today" : isSelected ? "selected" : ""
 }
 
 // How busy a day is, 0-3, for the year view's shading.
@@ -703,12 +749,29 @@ function claimName(id) {
   return "r" + fnv(2166136261) + fnv(84696351)
 }
 
+// When a reminded event starts, said the way a person would: "in 10 min",
+// "in 2 h 30 min" or "in 15 h" later today, "tomorrow", "on Thursday", "on
+// 14 Dec". Day-before and all-day reminders used to say "in 900 min".
+function reminderWhen(e, minutes) {
+  if (e.allDay && minutes <= 0) return "today"
+  if (minutes <= 1) return minutes >= -1 ? "starting now" : "started " + (-minutes) + " min ago"
+  if (minutes < 60) return "in " + minutes + " min"
+  var start = startMs(e)
+  var today = keyForDate(new Date(start - minutes * 60000))
+  var day = e.allDay ? String(e.start) : keyForDate(new Date(start))
+  if (day === today) {
+    var h = Math.floor(minutes / 60), m = minutes % 60
+    return h >= 3 || m === 0 ? "in " + Math.round(minutes / 60) + " h" : "in " + h + " h " + m + " min"
+  }
+  if (day === addDays(today, 1)) return "tomorrow"
+  var d = keyToDate(day)
+  if (day <= addDays(today, 6)) return "on " + WEEKDAYS_LONG[d.getDay()]
+  return "on " + shortDay(day)
+}
+
 function reminderText(r, calName, use24h) {
   var e = r.event
-  var when = e.allDay && r.minutes <= 0 ? "today"
-           : r.minutes > 1 ? "in " + r.minutes + " min"
-           : r.minutes >= -1 ? "starting now"
-           : "started " + (-r.minutes) + " min ago"
+  var when = reminderWhen(e, r.minutes)
   if (String(r.id).indexOf("snooze:") === 0) when = "snoozed · " + when
   var time = e.allDay ? "All day" : clockLabel(new Date(e.start), use24h) + " – " + clockLabel(new Date(e.end), use24h)
   var how = e.join ? " · click to join " + ({teams: "Teams", zoom: "Zoom", meet: "Meet", webex: "Webex", proton: "Proton Meet"}[e.join.kind] || "the meeting")
@@ -718,22 +781,34 @@ function reminderText(r, calName, use24h) {
 
 
 // ---- Next up: the meeting on now, or the next one within a week. All-day
-//      and declined events don't count; a meeting counts until it ends.
+//      events, free ones (a block marked free) and declined invitations don't
+//      count; a meeting counts until it ends. Of two on at once, the one that
+//      began last. A block that has been running a while gives way to a
+//      meeting starting within NEXT_SOON minutes, so a 10:00 call and its
+//      Join button aren't hidden behind the 09:00-12:00 focus block it
+//      interrupts.
+var NEXT_SOON = 15
+
 function nextUp(byDay, now, use24h) {
-  var nowMs = now.getTime()
+  var nowMs = now.getTime(), soon = NEXT_SOON * 60000
   var key = keyForDate(now)
   for (var d = 0; d < 8; d++) {
     var rows = byDay[addDays(key, d)] || []
-    var best = null
+    var live = null, next = null
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i]
-      if (r.allDay || r.declined || String(r.start).length === 10) continue
+      if (r.allDay || r.declined || r.busy === false || String(r.start).length === 10) continue
       var s = new Date(r.start).getTime(), e = new Date(r.end).getTime()
       if (e <= nowMs) continue
-      if (!best || s < best.s) best = { row: r, s: s, e: e }
+      // The latest to start, and of two starting together the shorter: a
+      // standup over the focus block that began with it.
+      if (s <= nowMs) { if (!live || s > live.s || s === live.s && e < live.e) live = { row: r, s: s, e: e } }
+      else if (!next || s < next.s) next = { row: r, s: s, e: e }
     }
+    var best = live
+    if (!live || (next && next.s - nowMs <= soon && nowMs - live.s > soon)) best = next || live
     if (best) return { event: best.row, when: nextUpWhen(best.s, best.e, now, use24h), live: best.s <= nowMs,
-                       soon: best.s > nowMs && best.s - nowMs <= 15 * 60000 }
+                       soon: best.s > nowMs && best.s - nowMs <= soon }
   }
   return null
 }
