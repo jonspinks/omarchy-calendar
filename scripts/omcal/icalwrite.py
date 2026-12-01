@@ -15,6 +15,7 @@ and everything else goes back byte for byte.
 
 import re
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from . import ical
 
@@ -123,6 +124,8 @@ def time_value(t, like=None):
     like is an existing (value, params) property to match: a time goes back in
     its TZID if it had one, in UTC if it ended in Z, or as floating local time
     if it had neither. Without one, a time is UTC. A date is always VALUE=DATE.
+    A TZID nothing here knows (ical.zone_name) goes back as UTC: the instant
+    that was meant, rather than this machine's wall time under its label.
     """
     if not isinstance(t, datetime):
         return [("VALUE", "DATE")], t.strftime("%Y%m%d")
@@ -130,7 +133,11 @@ def time_value(t, like=None):
         value, params = like
         is_date = params.get("VALUE", "").upper() == "DATE" or len(value.strip()) == 8
         if not is_date and params.get("TZID"):
-            return [("TZID", params["TZID"])], t.astimezone(ical.zone(params["TZID"])).strftime("%Y%m%dT%H%M%S")
+            name = ical.zone_name(params["TZID"])
+            if not name:
+                return [], utc_stamp(t)
+            # Outlook's "GMT Standard Time" is written as London's wall time.
+            return [("TZID", params["TZID"])], t.astimezone(ZoneInfo(name)).strftime("%Y%m%dT%H%M%S")
         if not is_date and not value.strip().endswith("Z"):
             # Floating: ical reads it in this machine's zone, so write it in that.
             return [], t.astimezone().strftime("%Y%m%dT%H%M%S")

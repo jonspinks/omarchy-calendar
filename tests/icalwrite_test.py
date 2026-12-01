@@ -83,6 +83,17 @@ class Writer(unittest.TestCase):
         self.assertIn("mailto:me@example.com\r\nATTENDEE:mailto:carol@example.com\r\n", text)
         self.assertIn("X-NEW:1\r\n" + ALARM_TEXT.replace("\n", "\r\n"), text)
 
+    def test_a_time_goes_back_in_its_own_zone(self):
+        from datetime import datetime, timezone
+        eleven = datetime(2026, 12, 11, 11, tzinfo=timezone.utc)
+        for tzid, wall in (("Europe/London", "20261211T110000"), ("GMT Standard Time", "20261211T110000"),
+                           ("Pacific Standard Time", "20261211T030000"), ("W. Europe Standard Time", "20261211T120000")):
+            self.assertEqual(icalwrite.time_value(eleven, ("20261211T100000", {"TZID": tzid})),
+                             ([("TZID", tzid)], wall), tzid)
+        # A zone nobody here knows: the instant itself, not this machine's wall time under its name.
+        self.assertEqual(icalwrite.time_value(eleven, ("20261211T100000", {"TZID": "Customized Time Zone"})),
+                         ([], "20261211T110000Z"))
+
 
 if __name__ == "__main__":
     unittest.main()

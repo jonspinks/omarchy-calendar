@@ -321,6 +321,48 @@ class Update(Case):
         self.assertEqual((e["title"], e["start"], e["location"], e["etag"]),
                          ("Planning, round two", "2026-10-02T16:00:00Z", "Room 5", '"2"'))
 
+    def test_an_outlook_zone_stays_where_it_was(self):
+        # Outlook's own name for London, with the VTIMEZONE it sends. Shown at
+        # 10:00 London (10:00Z), and dragged an hour later: 11:00 London still.
+        outlook = crlf("""BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:Microsoft Exchange Server 2010
+BEGIN:VTIMEZONE
+TZID:GMT Standard Time
+BEGIN:STANDARD
+DTSTART:16010101T020000
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0000
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:16010101T010000
+TZOFFSETFROM:+0000
+TZOFFSETTO:+0100
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:outlook-1
+DTSTAMP:20261101T000000Z
+DTSTART;TZID=GMT Standard Time:20261105T100000
+DTEND;TZID=GMT Standard Time:20261105T110000
+SUMMARY:Outlook GMT 10:00
+END:VEVENT
+END:VCALENDAR""")
+        href = HOME + "work/outlook.ics"
+        self.server.files[href] = (outlook, '"1"')
+        st = self.state(whole=True)
+        [e] = caldav.resource_events("F", CAL, outlook, '"1"', WINDOW, ME, href)
+        self.assertEqual(e["start"], "2026-11-05T10:00:00Z")
+        st["events"][e["uid"]] = e
+        sync.write_private(self.state_path(), st)
+        edit.update(e["uid"], start="2026-11-05T11:00:00+00:00", end="2026-11-05T12:00:00+00:00")
+        removed, added = self.changed_lines(outlook, self.server.text("outlook.ics"))
+        self.assertIn("DTSTART;TZID=GMT Standard Time:20261105T110000", added)
+        self.assertIn("DTEND;TZID=GMT Standard Time:20261105T120000", added)
+        self.assertEqual(self.published()[e["uid"]]["start"], "2026-11-05T11:00:00Z")
+
     def test_a_title_alone_keeps_the_sequence(self):
         edit.update(self.UID, title="Renamed")
         [v] = self.vevents("single.ics")
