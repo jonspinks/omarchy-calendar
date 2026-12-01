@@ -49,6 +49,20 @@ def locate(uid):
     return a, path, st, e, uid[len(prefix):]
 
 
+def schedules(a):
+    """Whether the account's provider sends invitations, cancellations and
+    replies: Google and Microsoft always, a CalDAV server if it says so
+    (caldav.schedules, kept in the account's state by the sync)."""
+    if a["provider"] != "caldav":
+        return True
+    st = sync.read_json(os.path.join(sync.CACHE, "state-%s.json" % a["name"]), {})
+    return st.get("scheduling", True) is not False
+
+
+NO_MAIL = ("%s's server doesn't send invitations or replies, so guests can't be "
+           "invited or taken off from here")
+
+
 def token(a):
     """What each provider's calls sign in with: an access token, or a CalDAV Session."""
     if a["provider"] == "caldav":
@@ -66,6 +80,13 @@ def respond(uid, answer, series=False):
     if answer not in ANSWERS:
         raise EditError("the answer is accept, tentative or decline")
     a, path, st, e, eid = locate(uid)
+    # Your answer is written into the event on your calendar, so a calendar
+    # you can only read refuses it (403), whoever organised the event.
+    if not (st.get("calendars") or {}).get(e["calendar"], {}).get("editable"):
+        raise EditError("this calendar is read-only, so there is no answering from here")
+    if not schedules(a):
+        raise EditError("%s's server doesn't send replies, so the organiser would never hear "
+                        "an answer from here" % a["name"])
     if e.get("organizer"):
         raise EditError("this is your own event: there is no invitation to answer")
     if series and not e.get("seriesId"):
@@ -199,6 +220,8 @@ def create(ref, title, start, end=None, all_day=False, location="", invite=(), b
     if busy is None:
         busy = not all_day
     invite = _addresses(invite)
+    if invite and not schedules(a):
+        raise EditError(NO_MAIL % a["name"])
     notes = _notes(notes)
     tok = token(a)
     if a["provider"] == "caldav":
@@ -283,7 +306,8 @@ def _resource(a, cid, href, stored):
         cal = (st.get("calendars") or {}).get(cid)
         if stored and cal:
             window = st.get("window") or sync.window_now()[1]
-            for x in caldav.resource_events(a["name"], cal, stored[0], stored[1], window, a.get("email", ""), href):
+            for x in caldav.resource_events(a["name"], cal, stored[0], stored[1], window, a.get("email", ""), href,
+                                            st.get("scheduling", True) is not False):
                 events[x["uid"]] = x
         st["events"] = events
         sync.write_private(path, st)
@@ -343,6 +367,8 @@ def update(uid, title=None, start=None, end=None, all_day=None, location=None, s
         if en <= s:
             raise EditError("the end has to be after the start")
     invite, uninvite = _addresses(invite), _addresses(uninvite)
+    if (invite or uninvite) and not schedules(a):
+        raise EditError(NO_MAIL % a["name"])
     title = None if title is None else title.strip() or "(no title)"
     tok = token(a)
     if a["provider"] == "caldav":
@@ -380,7 +406,9 @@ def move(uid, ref):
     ta, tcal = calendar_of(ref)
     if ta["name"] == a["name"] and tcal["id"] == e["calendar"]:
         return uid
-    if not (e.get("editable") and e.get("organizer")):
+    # Yours, or on a server that doesn't schedule, where every event can be
+    # edited (caldav.normalise).
+    if not (e.get("editable") and (e.get("organizer") or not schedules(a))):
         raise EditError("only an event you organise can move to another calendar")
     if e.get("recurring") or e.get("seriesId"):
         raise EditError("a repeating event can't move to another calendar from here")
@@ -400,8 +428,13 @@ def move(uid, ref):
     guests = e.get("guests") or []
     if e.get("guestsHidden") or (e.get("guestTotal") or 0) > len(guests):
         raise EditError("this event's guest list isn't all here, so it can't be copied to another calendar")
+    # A copy into an account whose server doesn't schedule can't invite
+    # anyone, so it goes without its guests; so does a copy of someone else's
+    # meeting (from a server that doesn't schedule): they never heard of it
+    # from you, and shouldn't now.
     invite = [g["email"] for g in guests
-              if g.get("email") and not g.get("me") and not g.get("organizer") and not g.get("room")]
+              if g.get("email") and not g.get("me") and not g.get("organizer") and not g.get("room")
+              and schedules(ta) and e.get("organizer")]
     notes = e.get("notes")
     if a["provider"] == "microsoft" and notes is None:
         ev = auth.send_json("GET", GRAPH + "/me/calendars/%s/events/%s?$select=body" % (q(e["calendar"]), q(eid)),

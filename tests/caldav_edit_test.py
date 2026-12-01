@@ -230,6 +230,16 @@ class Case(unittest.TestCase):
     def vevents(self, name):
         return ical.parse(self.server.text(name)).find("VEVENT")
 
+    def set_state(self, **fields):
+        """Change the account's state as a sync would have left it."""
+        st = self.state(whole=True)
+        for k, v in fields.items():
+            if k == "editable":
+                st["calendars"]["work"]["editable"] = v
+            else:
+                st[k] = v
+        sync.write_private(self.state_path(), st)
+
     def changed_lines(self, before, after):
         """The (unfolded) lines only one side has, as (removed, added)."""
         a, b = (re.sub(r"\r\n[ \t]", "", t).split("\r\n") for t in (before, after))
@@ -465,6 +475,62 @@ class Respond(Case):
     def test_your_own_event_has_nothing_to_answer(self):
         with self.assertRaisesRegex(edit.EditError, "your own event"):
             edit.respond("F/work/single-1@example.com", "accept")
+
+
+    def test_not_on_a_read_only_calendar(self):
+        # The server would refuse the PUT (403): nothing is sent at all.
+        self.set_state(editable=False)
+        with self.assertRaisesRegex(edit.EditError, "read-only"):
+            edit.respond("F/work/invite-1@google.com", "accept")
+        self.assertEqual(self.server.calls, [])
+
+
+class NoScheduling(Case):
+    """A server that stores events but sends no mail (Radicale, no
+    calendar-auto-schedule): an answer or a guest list written there would
+    reach nobody, so it isn't written."""
+
+    def setUp(self):
+        super().setUp()
+        # As the sync reads it from such a server (caldav.normalise).
+        events = {}
+        for href, (text, etag) in self.server.files.items():
+            for e in caldav.resource_events("F", CAL, text, etag, WINDOW, ME, href, scheduling=False):
+                events[e["uid"]] = e
+        self.set_state(scheduling=False, events=events)
+
+    def test_someone_elses_meeting_is_yours_to_change(self):
+        uid = "F/work/invite-1@google.com"
+        # Editable, while the organiser stays who it is.
+        self.assertEqual((self.state()[uid]["editable"], self.state()[uid]["organizer"]), (True, False))
+        edit.update(uid, title="Review (moved)", start="2026-10-03T17:00:00+00:00", end="2026-10-03T18:00:00+00:00")
+        [v] = self.vevents("invite.ics")
+        self.assertEqual((v.value("SUMMARY"), v.value("DTSTART")), ("Review (moved)", "20261003T170000Z"))
+        self.assertEqual(v.value("ORGANIZER"), "mailto:olive@example.com")   # the guest list is left as it was
+        e = self.published()[uid]
+        self.assertEqual((e["title"], e["editable"]), ("Review (moved)", True))
+        edit.delete(uid)
+        # Never a reply: at most the "don't reply" an invitation's delete always carries.
+        self.assertEqual(self.server.writes()[-1][2].get("Schedule-Reply", "F"), "F")
+
+    def test_no_answers(self):
+        with self.assertRaisesRegex(edit.EditError, "doesn't send replies"):
+            edit.respond("F/work/invite-1@google.com", "decline")
+        self.assertEqual(self.server.calls, [])
+
+    def test_no_guests_added_or_taken_off(self):
+        for kw in ({"invite": ["carol@example.com"]}, {"uninvite": ["bob@example.com"]}):
+            with self.assertRaisesRegex(edit.EditError, "doesn't send invitations"):
+                edit.update("F/work/single-1@example.com", **kw)
+        with self.assertRaisesRegex(edit.EditError, "doesn't send invitations"):
+            edit.create("F/work", "Lunch", "2026-10-06T12:00:00+00:00", invite=["carol@example.com"])
+        self.assertEqual(self.server.calls, [])
+
+    def test_the_rest_is_written_as_usual(self):
+        edit.update("F/work/single-1@example.com", title="Planning v2")
+        uid = edit.create("F/work", "Alone", "2026-10-06T12:00:00+00:00")
+        self.assertEqual([c[0] for c in self.server.writes()], ["PUT", "PUT"])
+        self.assertIn(uid, self.published())
 
 
 # ------------------------------------------------------------------ delete

@@ -70,6 +70,17 @@ def sync_account(a, full, log):
             # so a shown-again calendar starts with a full fetch.
             hidden = auth.hidden_calendars().get(a["name"], set())
             listed = prov.calendars(tok)
+            if prov is caldav and (full or moved or "scheduling" not in st):
+                # Asked once a day: whether the server sends the mail
+                # (invitations, replies) the editor offers.
+                st["scheduling"] = caldav.schedules(tok, st.get("scheduling", True))
+            # Who the account is decides which events are yours (CalDAV and
+            # Graph read "organizer" and "your answer" against its address,
+            # and whether its server schedules), so a change refetches
+            # everything at once, not at the next day's refresh.
+            me = identity(a, st)
+            if st.get("identity") != me:
+                full = True
             st["known"] = [dict(c, shown=c["id"] not in hidden) for c in listed]
             cals = [c for c in listed if c["id"] not in hidden]
             keep = {c["id"] for c in cals}
@@ -88,12 +99,12 @@ def sync_account(a, full, log):
                 stale = a["provider"] == "google" and now - prev.get("fullAt", 0) > GOOGLE_FULL_EVERY
                 whole = full or moved or not cursor or stale
                 try:
-                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None if whole else cursor)
+                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None if whole else cursor, st)
                 except (graph.DeltaExpired, auth.HttpError) as e:
                     if whole or (isinstance(e, auth.HttpError) and e.code != 410):
                         raise
                     whole = True
-                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None)
+                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None, st)
                 if whole:
                     st["events"] = {u: e for u, e in st["events"].items() if e["calendar"] != cal["id"]}
                 for u in removed:
@@ -105,6 +116,7 @@ def sync_account(a, full, log):
                 log("  %s / %s: %s, %d changed, %d removed" % (a["name"], cal["name"] or cal["id"],
                     "full" if whole else "delta", len(events), len(removed)))
             st["windowDay"], st["window"] = day, window
+            st["identity"] = me
             st["lastSync"] = now
     except auth.AuthError as e:
         status, error = "signin", str(e)
@@ -117,6 +129,12 @@ def sync_account(a, full, log):
     return st
 
 
+def identity(a, st):
+    """What the account's events were read as: its own address, and whether
+    its server schedules (see caldav.schedules)."""
+    return {"email": (a.get("email") or "").lower(), "scheduling": st.get("scheduling", True)}
+
+
 def with_notes(fresh, stored):
     """A delta item that left the body out keeps the notes already saved."""
     if "notes" in fresh:
@@ -126,12 +144,13 @@ def with_notes(fresh, stored):
     return fresh
 
 
-def _fetch(a, prov, tok, cal, window, cursor):
+def _fetch(a, prov, tok, cal, window, cursor, st):
     if prov is google:
         events, removed, at = google.fetch(a["name"], tok, cal, window, cursor)
         return events, removed, google.since(at)
     if prov is caldav:
-        return caldav.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""))
+        return caldav.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""),
+                            st.get("scheduling", True) is not False)
     return graph.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""))
 
 
@@ -140,9 +159,12 @@ def publish(accounts, states):
            "window": window_now()[1], "accounts": [], "calendars": [], "events": []}
     for a in accounts:
         st = states[a["name"]]
+        # scheduling: whether the provider sends invitations and replies;
+        # always for Google and Microsoft, and for CalDAV what the server says.
         out["accounts"].append({"name": a["name"], "provider": a["provider"], "email": a.get("email", ""),
                                 "status": st.get("status", "ok"), "error": st.get("error", ""),
-                                "lastSync": st.get("lastSync"), "signin": auth.signin_command(a)})
+                                "lastSync": st.get("lastSync"), "signin": auth.signin_command(a),
+                                "scheduling": st.get("scheduling", True) is not False})
         # Every calendar the account has, shown or not, so the widget can offer
         # the same choice as calendar-ctl hide/show.
         for c in st.get("known", []):

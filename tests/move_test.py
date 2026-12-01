@@ -100,6 +100,21 @@ class Move(unittest.TestCase):
         self.assertEqual(self.state("P"), {})
         self.assertIn("E/cal/new1", self.state("E"))
 
+    def test_a_copy_where_nobody_is_invited_goes_without_its_guests(self):
+        # The new calendar's server sends no invitations (Radicale): the copy
+        # is made alone instead of refused.
+        radicale = {"name": "R", "provider": "caldav", "email": "", "url": "http://127.0.0.1:1/"}
+        sync.write_private(os.path.join(self.dir, "state-R.json"),
+                           {"calendars": {"main": {"id": "main", "editable": True}}, "events": {},
+                            "scheduling": False})
+        guests = [{"email": "me@example.com", "organizer": True, "me": True}, {"email": "amy@example.com"}]
+        self.write("P", GCALS, [event("P", "primary", "ev1", guests=guests, guestTotal=2)])
+        with mock.patch.object(auth, "load_accounts", return_value=[GOOGLE, MS, radicale]), \
+                mock.patch.object(edit, "create", return_value="R/main/x") as create:
+            self.assertEqual(edit.move("P/primary/ev1", "R/main"), "R/main/x")
+        self.assertEqual(create.call_args[0][6], [])   # invite
+        self.assertEqual([c[0] for c in self.calls], ["DELETE"])
+
     def test_same_calendar_does_nothing(self):
         self.assertEqual(edit.move("P/primary/ev1", "P/primary"), "P/primary/ev1")
         self.assertEqual(self.calls, [])

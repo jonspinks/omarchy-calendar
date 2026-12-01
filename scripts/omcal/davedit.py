@@ -17,7 +17,9 @@ Invitations, answers and cancellations are the server's job, not this code's.
 Fastmail (Cyrus) and most servers do implicit scheduling (RFC 6638): a PUT that
 changes an event you organise sends its guests the update or cancellation, and
 one that changes your own PARTSTAT on someone else's event sends the organiser
-your reply. Nothing here sends mail.
+your reply. Nothing here sends mail. A server that doesn't schedule (Radicale;
+caldav.schedules asks) would only store an answer or a guest list, telling
+nobody, so edit.py refuses both there and the editor doesn't offer them.
 
 Each function returns the resource as the server now holds it, (text, etag),
 or None when it's gone, for edit.py to put into the local copy.
