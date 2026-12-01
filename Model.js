@@ -571,11 +571,20 @@ function formatDayLong(key) {
   return WEEKDAYS_LONG[d.getDay()] + ", " + d.getDate() + " " + MONTHS_LONG[d.getMonth()] + " " + d.getFullYear()
 }
 
+// "29 Nov – 5 Dec 2026", or "28 Dec 2026 – 3 Jan 2027" across a new year.
+function spanTitle(firstKey, lastKey) {
+  var a = keyToDate(firstKey).getFullYear(), b = keyToDate(lastKey).getFullYear()
+  return shortDay(firstKey) + (a !== b ? " " + a : "") + " – " + shortDay(lastKey) + " " + b
+}
+
+// The header's title. Every view names its year, as the day and month views
+// did: the week and days views had none, so a week over New Year read
+// "Week 53 · 28 Dec – 3 Jan".
 function rangeTitle(view, anchorKey, weekStart, count) {
   var d = keyToDate(anchorKey)
   if (view === "days") {
     var span = viewDays(view, anchorKey, weekStart, count)
-    return shortDay(span[0]) + " – " + shortDay(span[span.length - 1])
+    return spanTitle(span[0], span[span.length - 1])
   }
   if (view === "day") {
     var names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -588,7 +597,7 @@ function rangeTitle(view, anchorKey, weekStart, count) {
     for (var t = 0; t < days.length; t++)
       if (keyToDate(days[t]).getDay() === 4) { a = keyToDate(days[t]); break }
     return "Week " + isoWeek(a.getFullYear(), a.getMonth(), a.getDate()) + " · "
-      + shortDay(days[0]) + " – " + shortDay(days[days.length - 1])
+      + spanTitle(days[0], days[days.length - 1])
   }
   if (view === "month") return ""
   return String(d.getFullYear())
