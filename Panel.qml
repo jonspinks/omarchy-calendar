@@ -1477,7 +1477,10 @@ Panel {
                 anchors.leftMargin: -Style.space(8)
                 anchors.verticalCenter: parent.verticalCenter
                 iconText: "󰅁"
-                tooltipText: "Previous " + ({day: "day", week: "week", workweek: "week", month: "month", year: "year"}[root.viewMode])
+                // The compact layout only ever shows a month, so these step a
+                // month whatever view the app layout was left in; they said
+                // "Previous week", or "Previous undefined" from the days view.
+                tooltipText: "Previous month ([)"
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
                 onClicked: root.step(-1)
@@ -1488,7 +1491,7 @@ Panel {
                 anchors.rightMargin: -Style.space(8)
                 anchors.verticalCenter: parent.verticalCenter
                 iconText: "󰅂"
-                tooltipText: "Next " + ({day: "day", week: "week", workweek: "week", month: "month", year: "year"}[root.viewMode])
+                tooltipText: "Next month (])"
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
                 onClicked: root.step(1)
