@@ -43,6 +43,9 @@ Panel {
   // a read-out, not a picker, so there is no per-day cursor to keep in sync.
   property int viewYear: today.getFullYear()
   property int viewMonth: today.getMonth()
+  // A wheel notch steps one month, and a touchpad adds up its smaller deltas
+  // until they make a notch's worth.
+  property real wheelAccumulator: 0
 
   readonly property date viewDate: new Date(viewYear, viewMonth, 1)
   readonly property bool viewingCurrentMonth: viewYear === today.getFullYear() && viewMonth === today.getMonth()
@@ -608,6 +611,7 @@ Panel {
     triggeredOnStart: true
     onTriggered: {
       root.clockNow = new Date()
+      if (root.hostWidget && root.hostWidget.catchUp) root.hostWidget.catchUp()
       root.checkReminders()
     }
   }
@@ -631,18 +635,9 @@ Panel {
     var resume = root.draft && root.draft.mode === "create"
     root.controller.show()
     if (resume) Qt.callLater(root.resumeCreateFocus)
-    // Set after showing, not before: showing hands the popout coordinator
-    // over, which closes whichever panel was open, and that close clears the
-    // shared flag. Deferring means the panel taking over always wins, while
-    // a handoff to a panel that does not manage the flag still leaves it
-    // cleared rather than stuck on.
-    Qt.callLater(function() {
-      if (root.opened) setCenterHoverRevealSuppressed(true)
-    })
   }
 
   function close() {
-    setCenterHoverRevealSuppressed(false)
     if (root.editingLife) root.cancelEditingLife()
     root.settingsOpen = false
     // A new event that has been started stays, so looking up an address and
@@ -667,21 +662,25 @@ Panel {
     return false
   }
 
-  // Summoning by hotkey moves no pointer, so a hover the bar was still
-  // holding must not keep the center indicators revealed behind the panel.
-  function setCenterHoverRevealSuppressed(value) {
-    if (root.bar && typeof root.bar.setCenterHoverRevealSuppressed === "function")
-      root.bar.setCenterHoverRevealSuppressed(value)
-    else if (root.bar && "centerHoverRevealSuppressed" in root.bar)
-      root.bar.centerHoverRevealSuppressed = value
-  }
-
   function refresh() {
     root.today = new Date()
     root.goToToday()
     root.selectedKey = root.todayKey
     // Opening the panel is when stale data shows; a minute is fresh enough.
     if (Date.now() - root.lastSyncAt > 60000) root.syncNow()
+  }
+
+  // The same catch-up for the calendar's own clock, which is how today moves
+  // after a sleep that crossed midnight. Like its onDateChanged, this keeps a
+  // browsed month, where refresh() would send it back to today.
+  function resync() {
+    clock.enabled = false
+    clock.enabled = true
+    var now = new Date()
+    if (Model.keyForDate(now) === String(root.todayKey)) return
+    var followToday = root.viewingCurrentMonth
+    root.today = now
+    if (followToday) root.goToToday()
   }
 
   function goToToday() {
@@ -1243,10 +1242,9 @@ Panel {
 
             WheelHandler {
               onWheel: function(event) {
-                // Horizontal wheels and touchpad side-scrolls report y === 0;
-                // without this they would every one read as "next month".
-                if (event.angleDelta.y === 0) return
-                root.moveMonth(event.angleDelta.y > 0 ? -1 : 1)
+                var wheel = Util.wheelSteps(root.wheelAccumulator, event.angleDelta.y)
+                root.wheelAccumulator = wheel.remainder
+                if (wheel.steps !== 0) root.moveMonth(-wheel.steps)
               }
             }
 

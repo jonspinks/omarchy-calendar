@@ -36,6 +36,25 @@ BarWidget {
     if (panelLoader.item && panelLoader.item.refresh) panelLoader.item.refresh()
   }
 
+  // The clock's timer stops during suspend, so after a wake the label kept
+  // the time from before it for up to a minute. Resyncing re-reads the time
+  // and re-arms the clock's next tick from now. Unlike refresh() this leaves
+  // a month the user is browsing in the calendar where it is.
+  function resync() {
+    root.displayDate = new Date()
+    clock.enabled = false
+    clock.enabled = true
+    if (panelLoader.item && panelLoader.item.resync) panelLoader.item.resync()
+  }
+
+  // Omarchy's omarchy-clock-resync.timer calls omarchy.clock resync, which
+  // doesn't reach a clone's own IPC target. The panel's 20-second reminder
+  // tick calls this instead, so a wake or a stepped clock shows within it.
+  function catchUp() {
+    var now = new Date()
+    if (Math.floor(now.getTime() / 60000) !== Math.floor(root.displayDate.getTime() / 60000)) root.resync()
+  }
+
   function cycleFormat() {
     var current = String(configuredFormat)
     var next = Model.nextClockFormat(formatRing, current)
@@ -145,6 +164,7 @@ BarWidget {
     target: "blacksheep.calendar"
 
     function refresh(): void { root.broadcast("refresh") }
+    function resync(): void { root.broadcast("resync") }
     function cycleFormat(): void { root.cycleFormat() }
     function toggleWeekStart(): void { root.toggleWeekStart() }
     function open(): void { root.open() }
