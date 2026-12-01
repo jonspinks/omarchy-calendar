@@ -9,7 +9,7 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
   " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotStart," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
-  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, dayLayout }")()
+  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, dayLayout, dateOrder }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -251,6 +251,22 @@ eq([M.rangeTitle("week", "2026-12-01", 0), M.rangeTitle("week", "2026-12-30", 1)
     M.rangeTitle("day", "2026-12-01", 1)],
    ["Week 49 · 29 Nov – 5 Dec 2026", "Week 53 · 28 Dec 2026 – 3 Jan 2027", "Week 53 · 28 Dec 2026 – 1 Jan 2027", "Tuesday 1 Dec 2026"],
    "rangeTitle: every view names its year, both when it spans two")
+eq([M.rangeTitle("week", "2026-12-01", 0), M.rangeTitle("day", "2026-12-01", 1), M.formatDayField("2026-10-02"), M.formatDayLong("2026-10-02")],
+   ["Week 49 · 29 Nov – 5 Dec 2026", "Tuesday 1 Dec 2026", "Fri 2 Oct 2026", "Friday, 2 October 2026"],
+   "day first: as before, where the locale writes the day first (en_GB)")
+// Where the locale writes the month first (en_US), so do the titles and the
+// editor's date, and the year follows a comma.
+M.dateOrder.monthFirst = true
+eq([M.rangeTitle("week", "2026-12-01", 0), M.rangeTitle("day", "2026-12-01", 1), M.rangeTitle("days", "2026-10-25", 1, 4)],
+   ["Week 49 · Nov 29 – Dec 5, 2026", "Tuesday, Dec 1, 2026", "Oct 25 – Oct 28, 2026"], "month first: titles")
+eq([M.formatDayField("2026-10-02"), M.formatDayLong("2026-10-02")], ["Fri, Oct 2, 2026", "Friday, October 2, 2026"],
+   "month first: the editor's date")
+// Wherever a title ends in its year, a comma comes before it ("Dec 5, 2026").
+const yearly = ["week", "workweek", "day", "days"].map(function(v) { return M.rangeTitle(v, "2026-12-30", 1, 4) })
+  .filter(function(t) { return /\d{4}$/.test(t) })
+eq(yearly.filter(function(t) { return !/\d, \d{4}$/.test(t) }), [], "month first: a year always follows a comma")
+eq(M.rangeTitle("days", "2026-12-30", 1, 4), "Dec 30, 2026 – Jan 2, 2027", "month first: a title over New Year")
+M.dateOrder.monthFirst = false
 eq(M.VIEWS.slice(0, 5), ["day", "week", "workweek", "month", "year"], "days: keys 1 to 5 keep their views")
 eq(M.VIEWS[5], "days", "days: key 6")
 // CalDAV is two-way: its events are editable where the event and calendar
