@@ -214,7 +214,9 @@ def create(ref, title, start, end=None, all_day=False, location="", invite=(), b
         e = e or s + timedelta(days=1)   # end is exclusive: the day after the last
     else:
         e = e or s + timedelta(hours=1)
-    if e <= s:
+    # As in update: a timed event may end as it starts (a deadline has no
+    # length); a day's end is exclusive, so an all-day one ends a day on.
+    if e < s or all_day and e == s:
         raise EditError("the end has to be after the start")
     title = title.strip() or "(no title)"
     if busy is None:
@@ -365,7 +367,9 @@ def update(uid, title=None, start=None, end=None, all_day=None, location=None, s
         if not end and start and all_day is None:
             # A new start alone moves the event, keeping its length.
             en = s + (when(e["end"], ad) - when(e["start"], ad))
-        if en <= s:
+        # A timed event may end as it starts (a deadline has no length); a
+        # day's end is exclusive, so an all-day one ends at least a day on.
+        if en < s or ad and en == s:
             raise EditError("the end has to be after the start")
     invite, uninvite = _addresses(invite), _addresses(uninvite)
     if (invite or uninvite) and not schedules(a):

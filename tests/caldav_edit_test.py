@@ -258,6 +258,14 @@ class Case(unittest.TestCase):
 # ------------------------------------------------------------------ create
 
 class Create(Case):
+    def test_an_event_with_no_length(self):
+        # A deadline: start and end the same, as the editor now writes it.
+        uid = edit.create("F/work", "Deadline", "2026-10-06T12:00:00+00:00", "2026-10-06T12:00:00+00:00")
+        e = self.published()[uid]
+        self.assertEqual(e["start"], e["end"])
+        with self.assertRaisesRegex(edit.EditError, "the end has to be after the start"):
+            edit.create("F/work", "Backwards", "2026-10-06T12:00:00+00:00", "2026-10-06T11:00:00+00:00")
+
     def test_a_new_event_with_guests(self):
         uid = edit.create("F/work", "Lunch, then “coffee”", "2026-10-06T12:00:00+00:00", "2026-10-06T13:00:00+00:00",
                           location="Café", invite=["Bob@Example.com"])
@@ -381,6 +389,16 @@ END:VCALENDAR""")
         self.assertIn("DTSTART;TZID=GMT Standard Time:20261105T110000", added)
         self.assertIn("DTEND;TZID=GMT Standard Time:20261105T120000", added)
         self.assertEqual(self.published()[e["uid"]]["start"], "2026-11-05T11:00:00Z")
+
+    def test_an_event_with_no_length_keeps_none(self):
+        # What a dragged deadline sends: the same start and end, an hour on.
+        edit.update(self.UID, start="2026-10-02T16:00:00+00:00", end="2026-10-02T16:00:00+00:00", all_day=False)
+        [v] = self.vevents("single.ics")
+        self.assertEqual((v.value("DTSTART"), v.value("DTEND")), ("20261002T110000", "20261002T110000"))
+        e = self.published()[self.UID]
+        self.assertEqual((e["start"], e["end"]), ("2026-10-02T16:00:00Z", "2026-10-02T16:00:00Z"))
+        with self.assertRaisesRegex(edit.EditError, "after the start"):
+            edit.update(self.UID, start="2026-10-05", end="2026-10-05", all_day=True)
 
     def test_a_title_alone_keeps_the_sequence(self):
         edit.update(self.UID, title="Renamed")
