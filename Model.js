@@ -329,16 +329,20 @@ function validKey(k) {
 }
 
 // Every local day an event covers inside win (see indexWindow), with the
-// label it shows on that day. [] for an event whose dates don't parse.
+// label it shows on that day and where it goes in the day's list (dayOrder).
+// [] for an event whose dates don't parse.
 function eventDays(e, use24h, win) {
   var out = []
   if (e.allDay) {
     if (!validKey(e.start) || !(e.end === undefined || e.end === null || e.end === "" || validKey(e.end))) return out
-    var last = addDays(e.end > e.start ? e.end : addDays(e.start, 1), -1)
+    var after = e.end > e.start ? e.end : addDays(e.start, 1)
+    var last = addDays(after, -1)
+    var first = keyToDate(e.start).getTime()
+    var length = keyToDate(after).getTime() - first
     var k = win && win.from > e.start ? win.from : e.start
     var stop = win && win.to < last ? win.to : last
     for (; k <= stop && out.length < MAX_EVENT_DAYS; k = addDays(k, 1))
-      out.push({ key: k, label: "All day", sort: "0" })
+      out.push({ key: k, label: "All day", group: 0, span: length, startMs: first })
     return out
   }
   var start = new Date(e.start), end = new Date(e.end)
@@ -367,9 +371,23 @@ function eventDays(e, use24h, win) {
     else if (d === firstKey) label = "from " + clockLabel(start, use24h)
     else if (d === lastKey) label = "until " + clockLabel(end, use24h)
     else label = "All day"
-    out.push({ key: d, label: label, sort: d === firstKey ? "1" + e.start : "0" })
+    out.push({ key: d, label: label, group: d === firstKey ? 2 : label === "All day" ? 0 : 1,
+               span: end.getTime() - start.getTime(), startMs: start.getTime() })
   }
   return out
+}
+
+// A day's rows in the order every view lists them. All-day ones first, the
+// longest first, so a trip takes the top row on each of its days instead of
+// dropping into "+2 more" on its first one behind three one-day items; then
+// by start and title. Then the tails of timed events that began on an
+// earlier day, then the day's own timed events by start.
+function dayOrder(a, b) {
+  if (a.group !== b.group) return a.group - b.group
+  if (a.group === 0 && a.span !== b.span) return b.span - a.span
+  if (a.startMs !== b.startMs) return a.startMs - b.startMs
+  if (a.title !== b.title) return a.title < b.title ? -1 : 1
+  return a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0
 }
 
 // {calendars, byDay, accounts} for the panel: hidden calendars dropped, each
@@ -414,7 +432,7 @@ function indexEvents(data, use24h) {
       var day = days[n]
       if (!byDay[day.key]) byDay[day.key] = []
       byDay[day.key].push({
-        uid: e.uid, title: e.title, label: day.label, sort: day.sort,
+        uid: e.uid, title: e.title, label: day.label, group: day.group, span: day.span, startMs: day.startMs,
         color: cinfo.color, calendarName: cinfo.name, account: e.account,
         location: e.location || "", notes: e.notes || "", join: e.join || null, webLink: e.webLink || "",
         response: e.response, declined: e.response === "declined",
@@ -429,8 +447,7 @@ function indexEvents(data, use24h) {
       })
     }
   }
-  for (var key in byDay)
-    byDay[key].sort(function(a, b) { return a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : (a.title < b.title ? -1 : 1) })
+  for (var key in byDay) byDay[key].sort(dayOrder)
   return { calendars: calendars, calendarList: calendarList, byDay: byDay, accounts: accounts }
 }
 
