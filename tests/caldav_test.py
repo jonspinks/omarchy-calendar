@@ -361,6 +361,21 @@ class Syncing(unittest.TestCase):
             st = self.run_sync("c2", two, full=True)   # --full always fetches
             self.assertEqual(self.reports, 3)
 
+    def test_a_new_email_is_read_at_the_next_sync(self):
+        # Organised by an address the account didn't have till now.
+        mine = ["BEGIN:VEVENT\nUID:o\nDTSTART:20261003T120000Z\nORGANIZER:mailto:new@example.com\n"
+                "ATTENDEE:mailto:bob@example.com\nEND:VEVENT"]
+        with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)):
+            st = self.run_sync("c1", mine)
+            self.assertEqual((self.reports, st["events"]["F/work/o"]["organizer"]), (1, False))
+            self.run_sync("c1", mine)
+            self.assertEqual(self.reports, 1)   # nothing changed: not fetched
+            self.account["email"] = "New@Example.com"
+            st = self.run_sync("c1", mine)   # same ctag, same day: fetched for the new address
+            self.assertEqual((self.reports, st["events"]["F/work/o"]["organizer"]), (2, True))
+            self.run_sync("c1", mine)
+            self.assertEqual(self.reports, 2)
+
     def test_into_events_json(self):
         with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)):
             st = self.run_sync("c1", [MEETING])
