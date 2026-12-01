@@ -329,16 +329,20 @@ function validKey(k) {
 }
 
 // Every local day an event covers inside win (see indexWindow), with the
-// label it shows on that day. [] for an event whose dates don't parse.
+// label it shows on that day and where it goes in the day's list (dayOrder).
+// [] for an event whose dates don't parse.
 function eventDays(e, use24h, win) {
   var out = []
   if (e.allDay) {
     if (!validKey(e.start) || !(e.end === undefined || e.end === null || e.end === "" || validKey(e.end))) return out
-    var last = addDays(e.end > e.start ? e.end : addDays(e.start, 1), -1)
+    var after = e.end > e.start ? e.end : addDays(e.start, 1)
+    var last = addDays(after, -1)
+    var first = keyToDate(e.start).getTime()
+    var length = keyToDate(after).getTime() - first
     var k = win && win.from > e.start ? win.from : e.start
     var stop = win && win.to < last ? win.to : last
     for (; k <= stop && out.length < MAX_EVENT_DAYS; k = addDays(k, 1))
-      out.push({ key: k, label: "All day", sort: "0" })
+      out.push({ key: k, label: "All day", group: 0, span: length, startMs: first })
     return out
   }
   var start = new Date(e.start), end = new Date(e.end)
@@ -367,9 +371,23 @@ function eventDays(e, use24h, win) {
     else if (d === firstKey) label = "from " + clockLabel(start, use24h)
     else if (d === lastKey) label = "until " + clockLabel(end, use24h)
     else label = "All day"
-    out.push({ key: d, label: label, sort: d === firstKey ? "1" + e.start : "0" })
+    out.push({ key: d, label: label, group: d === firstKey ? 2 : label === "All day" ? 0 : 1,
+               span: end.getTime() - start.getTime(), startMs: start.getTime() })
   }
   return out
+}
+
+// A day's rows in the order every view lists them. All-day ones first, the
+// longest first, so a trip takes the top row on each of its days instead of
+// dropping into "+2 more" on its first one behind three one-day items; then
+// by start and title. Then the tails of timed events that began on an
+// earlier day, then the day's own timed events by start.
+function dayOrder(a, b) {
+  if (a.group !== b.group) return a.group - b.group
+  if (a.group === 0 && a.span !== b.span) return b.span - a.span
+  if (a.startMs !== b.startMs) return a.startMs - b.startMs
+  if (a.title !== b.title) return a.title < b.title ? -1 : 1
+  return a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0
 }
 
 // {calendars, byDay, accounts} for the panel: hidden calendars dropped, each
@@ -414,7 +432,7 @@ function indexEvents(data, use24h) {
       var day = days[n]
       if (!byDay[day.key]) byDay[day.key] = []
       byDay[day.key].push({
-        uid: e.uid, title: e.title, label: day.label, sort: day.sort,
+        uid: e.uid, title: e.title, label: day.label, group: day.group, span: day.span, startMs: day.startMs,
         color: cinfo.color, calendarName: cinfo.name, account: e.account,
         location: e.location || "", notes: e.notes || "", join: e.join || null, webLink: e.webLink || "",
         response: e.response, declined: e.response === "declined",
@@ -429,9 +447,18 @@ function indexEvents(data, use24h) {
       })
     }
   }
-  for (var key in byDay)
-    byDay[key].sort(function(a, b) { return a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : (a.title < b.title ? -1 : 1) })
+  for (var key in byDay) byDay[key].sort(dayOrder)
   return { calendars: calendars, calendarList: calendarList, byDay: byDay, accounts: accounts }
+}
+
+// The time a month-grid chip leads with: the start on the day an event
+// starts, "until 01:00" on a later day it ends on, and none on a whole day in
+// between (those are bars, like all-day events). The start on every day read
+// as if a 23:00-01:00 job started again at 23:00 the next day.
+function chipTime(row, use24h) {
+  if (row.allDay) return ""
+  if (row.group === 1) return row.label
+  return clockLabel(new Date(row.start), use24h)
 }
 
 // Up to `max` distinct colours for a day's dots, in the day's own order.
@@ -563,19 +590,38 @@ function rangeTitle(view, anchorKey, weekStart, count) {
   return String(d.getFullYear())
 }
 
-// A day's timed events as blocks on an hour grid: minutes from midnight, and
-// a column when meetings overlap, so they sit side by side, not on top.
+// The instant ms as minutes on dayKey's wall clock: 0 before the day starts,
+// 1440 from the next midnight on. The hour grid is a wall clock (its labels,
+// the now line, the slot a click makes an event at), so the blocks on it are
+// placed the same way. Minutes elapsed since midnight are an hour off on the
+// days the clocks change: on 1 November an 11:00 brunch sat on the 12:00 line.
+function wallMinutes(ms, dayKey) {
+  if (ms <= keyToDate(dayKey).getTime()) return 0
+  if (ms >= keyToDate(addDays(dayKey, 1)).getTime()) return 24 * 60
+  var d = new Date(ms)
+  return d.getHours() * 60 + d.getMinutes() + (d.getSeconds() * 1000 + d.getMilliseconds()) / 60000
+}
+
+// minutes on dayKey's wall clock as an instant (ms). A time the clocks skip
+// (02:30 on the spring-forward day) comes out as the hour after.
+function wallTime(dayKey, minutes) {
+  var p = String(dayKey).split("-")
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 0, minutes).getTime()
+}
+
+// A day's timed events as blocks on an hour grid: wall-clock minutes (see
+// wallMinutes), and a column when meetings overlap, so they sit side by
+// side, not on top.
 function dayLayout(events, dayKey) {
-  var dayStart = keyToDate(dayKey).getTime()
-  var dayEnd = keyToDate(addDays(dayKey, 1)).getTime()
   var blocks = []
   for (var i = 0; events && i < events.length; i++) {
     var e = events[i]
     if (e.allDay) continue
-    var s = Math.max(new Date(e.start).getTime(), dayStart)
-    var en = Math.min(new Date(e.end).getTime(), dayEnd)
-    if (!(en > s)) en = s + 15 * 60000
-    blocks.push({ event: e, top: (s - dayStart) / 60000, bottom: (en - dayStart) / 60000 })
+    var top = wallMinutes(new Date(e.start).getTime(), dayKey)
+    var bottom = wallMinutes(new Date(e.end).getTime(), dayKey)
+    // An event with no length, or one inside the hour the clocks repeat.
+    if (!(bottom > top)) bottom = Math.min(24 * 60, top + 15)
+    blocks.push({ event: e, top: top, bottom: bottom })
   }
   blocks.sort(function(a, b) { return a.top - b.top || b.bottom - a.bottom })
   // Greedy columns within each cluster of overlapping events.
@@ -822,7 +868,9 @@ function draftLength(d) {
   var f = parseClock(d.from), t = parseClock(d.to)
   if (!date || !endDate || f < 0 || t < 0) return -1
   if (endDate === date && t <= f) endDate = addDays(date, 1)
-  var ms = keyToDate(endDate).getTime() + t * 60000 - (keyToDate(date).getTime() + f * 60000)
+  // Read off the wall clock, so 01:00 to 04:00 on the night the clocks go
+  // forward is the two hours it lasts.
+  var ms = wallTime(endDate, t) - wallTime(date, f)
   var mins = Math.round(ms / 60000)
   return mins > 0 ? mins : -1
 }
@@ -843,9 +891,8 @@ function moveStart(d, newDate, newFrom) {
   var f = parseClock(newFrom)
   if (f < 0) f = parseClock(d.from)
   if (f < 0) f = 9 * 60
-  var end = f + length
-  return { date: date, endDate: addDays(date, Math.floor(end / 1440)),
-           from: clockInput(f), to: clockInput(end % 1440) }
+  var end = new Date(wallTime(date, f) + length * 60000)
+  return { date: date, endDate: keyForDate(end), from: clockInput(f), to: clockInput(minutesOf(end)) }
 }
 
 // A draft from an agenda/grid row (see indexEvents).
@@ -904,15 +951,18 @@ var SNAP = 15 * 60000
 
 // { start, end } in ms after a drag of `minutes` down and `days` across.
 // "move" keeps the length and lands the start on a 15-minute step; "resize"
-// moves only the end, never to less than 15 minutes after the start.
+// moves only the end, never to less than 15 minutes after the start. The
+// minutes are the grid's, so wall-clock minutes (see wallMinutes).
 function dragTimes(startMs, endMs, minutes, days, mode) {
   if (mode === "resize") {
-    var end = Math.round((endMs + minutes * 60000) / SNAP) * SNAP
+    var e = new Date(endMs)
+    var endKey = keyForDate(e)
+    var end = wallTime(endKey, Math.round((minutesOf(e) + minutes) / 15) * 15)
     return { start: startMs, end: Math.max(startMs + SNAP, end) }
   }
-  var moved = new Date(startMs)
-  moved.setDate(moved.getDate() + (days || 0))
-  var start = Math.round((moved.getTime() + minutes * 60000) / SNAP) * SNAP
+  var s = new Date(startMs)
+  var day = addDays(keyForDate(s), days || 0)
+  var start = wallTime(day, Math.round((minutesOf(s) + minutes) / 15) * 15)
   return { start: start, end: start + (endMs - startMs) }
 }
 

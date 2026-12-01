@@ -9,7 +9,7 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
   " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotStart," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
-  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS }")()
+  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -403,6 +403,32 @@ eq(total, 20000, "indexEvents: rows stop at the budget, however many long events
 eq(Date.now() - t0 < 3000, true, "bounded indexing stays quick (" + (Date.now() - t0) + " ms)")
 eq(M.indexWindow({ window: ["2026-10-13T00:00:00Z", "2027-03-17T00:00:00Z"] }), { from: "2026-10-11", to: "2027-03-17" }, "indexWindow: the sync window in local days, a day wider")
 eq(M.indexWindow({ window: ["2000-01-01T00:00:00Z", "9999-01-01T00:00:00Z"] }, new Date(2026, 10, 17)).from, "2026-09-18", "indexWindow: a window too wide is not trusted")
+
+// A day's order: the longest all-day event first, on every one of its days.
+const orderIndex = M.indexEvents({
+  accounts: [{ name: "a" }], calendars: [{ account: "a", id: "c", name: "C" }],
+  events: [
+    { title: "Pay rent", allDay: true, start: "2026-12-04", end: "2026-12-05" },
+    { title: "Lunch", allDay: false, start: "2026-12-04T17:00:00Z", end: "2026-12-04T18:00:00Z" },
+    { title: "Mom's birthday", allDay: true, start: "2026-12-04", end: "2026-12-05" },
+    { title: "Maintenance", allDay: false, start: "2026-12-04T04:00:00Z", end: "2026-12-04T06:00:00Z" },
+    { title: "Trip", allDay: true, start: "2026-12-04", end: "2026-12-08" },
+    { title: "Early", allDay: false, start: "2026-12-04T13:00:00Z", end: "2026-12-04T14:00:00Z" },
+    { title: "Recycling", allDay: true, start: "2026-12-04", end: "2026-12-05" },
+    { title: "Conference", allDay: false, start: "2026-12-02T14:00:00Z", end: "2026-12-05T22:00:00Z" }
+  ].map(function(e, i) { return Object.assign({ uid: "a/c/" + i, account: "a", calendar: "c", status: "confirmed" }, e) })
+}, true)
+eq(orderIndex.byDay["2026-12-04"].map(function(r) { return r.title }),
+   ["Trip", "Conference", "Mom's birthday", "Pay rent", "Recycling", "Maintenance", "Early", "Lunch"],
+   "dayOrder: all-day longest first, then the tail of last night's event, then the day's own by start")
+eq(orderIndex.byDay["2026-12-05"].map(function(r) { return r.title }), ["Trip", "Conference"],
+   "dayOrder: the trip keeps the top row the next day")
+
+// The month's chips: the start on the first day only.
+const chips = (day) => orderIndex.byDay[day].filter(r => !r.allDay).map(r => M.chipTime(r, true) + " " + r.title)
+eq(chips("2026-12-04"), ["until 01:00 Maintenance", "08:00 Early", "12:00 Lunch"], "chipTime: the tail of last night's event says until when")
+eq(chips("2026-12-05"), ["until 17:00 Conference"], "chipTime: a conference's last day")
+eq(M.chipTime(orderIndex.byDay["2026-12-03"].filter(r => r.title === "Maintenance")[0], false), "11pm", "chipTime: its first day, the start")
 
 if (failed) { console.log(failed + " failed"); process.exit(1) }
 console.log("all passed")
