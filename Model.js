@@ -774,12 +774,29 @@ function claimName(id) {
   return "r" + fnv(2166136261) + fnv(84696351)
 }
 
+// When a reminded event starts, said the way a person would: "in 10 min",
+// "in 2 h 30 min" or "in 15 h" later today, "tomorrow", "on Thursday", "on
+// 14 Dec". Day-before and all-day reminders used to say "in 900 min".
+function reminderWhen(e, minutes) {
+  if (e.allDay && minutes <= 0) return "today"
+  if (minutes <= 1) return minutes >= -1 ? "starting now" : "started " + (-minutes) + " min ago"
+  if (minutes < 60) return "in " + minutes + " min"
+  var start = startMs(e)
+  var today = keyForDate(new Date(start - minutes * 60000))
+  var day = e.allDay ? String(e.start) : keyForDate(new Date(start))
+  if (day === today) {
+    var h = Math.floor(minutes / 60), m = minutes % 60
+    return h >= 3 || m === 0 ? "in " + Math.round(minutes / 60) + " h" : "in " + h + " h " + m + " min"
+  }
+  if (day === addDays(today, 1)) return "tomorrow"
+  var d = keyToDate(day)
+  if (day <= addDays(today, 6)) return "on " + WEEKDAYS_LONG[d.getDay()]
+  return "on " + shortDay(day)
+}
+
 function reminderText(r, calName, use24h) {
   var e = r.event
-  var when = e.allDay && r.minutes <= 0 ? "today"
-           : r.minutes > 1 ? "in " + r.minutes + " min"
-           : r.minutes >= -1 ? "starting now"
-           : "started " + (-r.minutes) + " min ago"
+  var when = reminderWhen(e, r.minutes)
   if (String(r.id).indexOf("snooze:") === 0) when = "snoozed · " + when
   var time = e.allDay ? "All day" : clockLabel(new Date(e.start), use24h) + " – " + clockLabel(new Date(e.end), use24h)
   var how = e.join ? " · click to join " + ({teams: "Teams", zoom: "Zoom", meet: "Meet", webex: "Webex", proton: "Proton Meet"}[e.join.kind] || "the meeting")

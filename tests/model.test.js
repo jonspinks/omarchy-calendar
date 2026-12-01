@@ -147,6 +147,25 @@ eq(M.reminderText(back[0], "Work", false).body.indexOf("snoozed · "), 0, "snooz
 eq(M.dueSnoozes({ events: [Object.assign({}, se, { end: iso(t - 1) })] }, { "snooze:a/c/1": t - 1 }, t).length, 0, "snooze: not after the end")
 
 
+// What a reminder says about when.
+const rem = (start, end, allDay, nowD) => {
+  const e = { uid: "u", title: "T", allDay: allDay, start: start, end: end, join: null, webLink: "" }
+  const s = allDay ? new Date(start + "T00:00:00").getTime() : new Date(start).getTime()
+  return M.reminderText({ id: "u@1", event: e, minutes: Math.round((s - nowD.getTime()) / 60000) }, "Family", true).body
+}
+const loc = (d, h, m) => new Date(2026, 11, d, h, m || 0).toISOString()
+eq([rem("2026-12-05", "2026-12-06", true, new Date(2026, 11, 4, 9, 0)),
+    rem(loc(5, 9), loc(5, 10), false, new Date(2026, 11, 4, 9, 0)),
+    rem(loc(4, 23), loc(4, 23, 30), false, new Date(2026, 11, 4, 8, 0)),
+    rem(loc(4, 10, 30), loc(4, 11), false, new Date(2026, 11, 4, 9, 0)),
+    rem(loc(4, 9, 10), loc(4, 10), false, new Date(2026, 11, 4, 9, 0)),
+    rem(loc(10, 9), loc(10, 10), false, new Date(2026, 11, 7, 9, 0)),
+    rem(loc(14, 9), loc(14, 10), false, new Date(2026, 11, 4, 9, 0)),
+    rem("2026-12-04", "2026-12-05", true, new Date(2026, 11, 4, 9, 0))].map(b => b.split(" · ").slice(0, 2).join(" · ")),
+   ["tomorrow · All day", "tomorrow · 09:00 – 10:00", "in 15 h · 23:00 – 23:30", "in 1 h 30 min · 10:30 – 11:00",
+    "in 10 min · 09:10 – 10:00", "on Thursday · 09:00 – 10:00", "on 14 Dec · 09:00 – 10:00", "today · All day"],
+   "reminderText: hours, tomorrow and a day, not 900 or 1440 minutes")
+
 // Guests.
 const guests = [
   { email: "olive@x.co", name: "Olive", response: "accepted", organizer: true, me: false, optional: false, room: false },
