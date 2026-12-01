@@ -76,6 +76,8 @@ Item {
           required property int index
           readonly property var events: month.byDay[modelData.key] || []
           readonly property bool selected: modelData.key === month.selectedKey
+          readonly property string mark: Model.dayMark(modelData.today, selected)
+          objectName: "month " + modelData.key
           readonly property bool overflow: events.length > month.fits
           readonly property int shown: overflow ? Math.max(0, month.fits - 1) : events.length
           width: month.colWidth
@@ -95,15 +97,19 @@ Item {
             onDoubleClicked: month.openDay(cell.modelData.key)
           }
 
-          // Day number, today in an accent disc.
+          // Day number: today in an accent disc, the selected day ringed
+          // (Model.dayMark), as in the small month and the year.
           Rectangle {
             id: dayNumber
+            objectName: "mark"
             x: Style.space(4)
             y: Style.space(3)
             width: Math.max(Style.space(20), dayText.implicitWidth + Style.space(8))
             height: Style.space(18)
             radius: height / 2
-            color: cell.modelData.today ? Color.accent : "transparent"
+            color: cell.mark === "today" ? Color.accent : "transparent"
+            border.width: cell.mark === "selected" ? Math.max(1, Style.space(1.5)) : 0
+            border.color: Color.accent
 
             Text {
               id: dayText

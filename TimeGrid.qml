@@ -16,6 +16,8 @@ Item {
   property var days: []            // day keys, left to right
   property var byDay: ({})
   property string todayKey: ""
+  // Ringed in the header, as in the month views (Model.dayMark); "" for none.
+  property string selectedKey: ""
   property bool use24h: false
   property color foreground: Color.foreground
   property string fontFamily: Style.font.family
@@ -104,7 +106,7 @@ Item {
   Row {
     id: header
     x: grid.gutter
-    height: Style.space(34)
+    height: Style.space(38)
 
     Repeater {
       model: grid.days
@@ -113,12 +115,12 @@ Item {
         id: head
         required property var modelData
         readonly property date date: Model.keyToDate(modelData)
+        readonly property string mark: Model.dayMark(modelData === grid.todayKey, modelData === grid.selectedKey)
+        objectName: "head " + modelData
         width: grid.colWidth
         height: header.height
         radius: Style.cornerRadius
         color: headMouse.containsMouse ? Style.hoverFillFor(grid.foreground, Color.accent) : "transparent"
-        border.width: modelData === grid.todayKey ? Style.spacing.hairline : 0
-        border.color: Style.normalBorderFor(grid.foreground, Color.accent)
 
         Column {
           anchors.centerIn: parent
@@ -132,14 +134,26 @@ Item {
             font.letterSpacing: 1
             font.bold: true
           }
-          Text {
+          // The date: today in an accent disc, the selected day ringed.
+          Rectangle {
+            objectName: "mark"
             anchors.horizontalCenter: parent.horizontalCenter
-            textFormat: Text.PlainText
-            text: head.date.getDate()
-            color: grid.foreground
-            font.family: grid.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: head.modelData === grid.todayKey
+            width: Math.max(height, dateText.implicitWidth + Style.space(8))
+            height: Style.space(20)
+            radius: height / 2
+            color: head.mark === "today" ? Color.accent : "transparent"
+            border.width: head.mark === "selected" ? Math.max(1, Style.space(1.5)) : 0
+            border.color: Color.accent
+            Text {
+              id: dateText
+              anchors.centerIn: parent
+              textFormat: Text.PlainText
+              text: head.date.getDate()
+              color: head.mark === "today" ? Color.background : grid.foreground
+              font.family: grid.fontFamily
+              font.pixelSize: Style.font.body
+              font.bold: head.mark !== ""
+            }
           }
         }
 

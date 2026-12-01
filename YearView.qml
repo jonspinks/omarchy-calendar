@@ -124,19 +124,22 @@ Item {
                 required property var modelData
                 readonly property int busy: modelData.inMonth ? Model.busyLevel(year.byDay[modelData.key] || []) : 0
                 readonly property bool selected: modelData.inMonth && modelData.key === year.selectedKey
+                readonly property string mark: Model.dayMark(modelData.today, selected)
+                objectName: modelData.inMonth ? "year " + modelData.key : ""
                 width: year.cell
                 height: year.cell
 
                 Rectangle {
+                  objectName: "mark"
                   visible: day.modelData.inMonth
                   anchors.centerIn: parent
                   width: year.cell - Math.max(2, Style.space(3))
                   height: width
                   radius: width / 2
-                  color: day.modelData.today ? Color.accent
+                  color: day.mark === "today" ? Color.accent
                        : day.busy ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, [0, 0.16, 0.30, 0.48][day.busy])
                        : dayMouse.containsMouse ? Style.hoverFillFor(year.foreground, Color.accent) : "transparent"
-                  border.width: day.selected && !day.modelData.today ? Math.max(1, Style.space(1.5))
+                  border.width: day.mark === "selected" ? Math.max(1, Style.space(1.5))
                               : dayMouse.containsMouse && day.busy ? Style.spacing.hairline : 0
                   border.color: day.selected ? Color.accent : year.foreground
                 }

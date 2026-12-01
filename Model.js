@@ -664,6 +664,14 @@ function hourRange(dayKeys, byDay) {
   return { first: first, last: last }
 }
 
+// How a day is marked, the same in every view: today in a filled accent
+// disc, the selected day (when it isn't today) in an accent ring. "today",
+// "selected" or "". The rail's small month had them the other way round
+// from the month and year views beside it.
+function dayMark(isToday, isSelected) {
+  return isToday ? "today" : isSelected ? "selected" : ""
+}
+
 // How busy a day is, 0-3, for the year view's shading.
 function busyLevel(events) {
   var n = 0

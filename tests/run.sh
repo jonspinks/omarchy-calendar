@@ -23,6 +23,8 @@ if [[ -x $qmltest ]]; then
   # generated from the installed shell.
   if python3 -B tests/qml/make_stubs.py "$scratch/qml"; then
     QT_QPA_PLATFORM=offscreen "$qmltest" -silent -import "$scratch/qml" -input tests/qml/editor
+    # The views' own QML (the hour grid, the month, the year) with test data.
+    QT_QPA_PLATFORM=offscreen "$qmltest" -silent -import "$scratch/qml" -input tests/qml/grid
   else
     echo "skip: the editor test needs the Omarchy shell installed"
   fi
