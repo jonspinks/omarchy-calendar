@@ -412,7 +412,7 @@ Item {
               // A block moves from the day its event starts on, and stretches
               // on the day it ends on; a middle day of a long event does neither.
               readonly property bool canMove: Model.draggable(ev) && Model.keyForDate(new Date(startMs)) === dayCol.modelData
-              readonly property bool canResize: Model.draggable(ev) && modelData.bottom === (endMs - Model.keyToDate(dayCol.modelData).getTime()) / 60000
+              readonly property bool canResize: Model.draggable(ev) && Model.keyForDate(new Date(endMs - 1)) === dayCol.modelData
 
               // "", "move" or "resize" while the pointer is down and has moved.
               property string dragMode: ""
@@ -426,8 +426,10 @@ Item {
               property bool justDragged: false
               readonly property bool lifted: (dragMode !== "" || held) && preview !== null
               readonly property string previewDay: grid.days[Math.max(0, Math.min(grid.days.length - 1, dayCol.index + dragDays))] || dayCol.modelData
-              readonly property real previewTop: lifted ? (preview.start - Model.keyToDate(previewDay).getTime()) / 60000 : modelData.top
-              readonly property real previewBottom: lifted ? previewTop + (preview.end - preview.start) / 60000 : modelData.bottom
+              // On the wall clock of the day it is drawn on, as dayLayout places
+              // blocks: the tail of an overnight event starts at the top.
+              readonly property real previewTop: lifted ? Model.wallMinutes(preview.start, previewDay) : modelData.top
+              readonly property real previewBottom: lifted ? Math.max(previewTop + 15, Model.wallMinutes(preview.end, previewDay)) : modelData.bottom
 
               function press(mode, mouse, from) {
                 var p = from.mapToItem(scroller, mouse.x, mouse.y)
