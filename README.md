@@ -242,8 +242,10 @@ files, and no services: sync and reminders run inside the shell.
 `scripts/omcal/` does the talking. Google is fetched per calendar with
 `singleEvents` and kept current with `updatedMin`; Microsoft uses Graph's
 `calendarView/delta`; CalDAV asks the server to expand each calendar's
-series in the window, and fetches a calendar again only when its ctag has
-changed. A CalDAV change reads the event's `.ics` file, patches only the
+series in the window (or, for a calendar the server can't expand, reads it
+as stored and expands it here), and fetches a calendar again only when its
+ctag has changed. A calendar that can't be read keeps its last copy and is
+named in red, and the account's other calendars still sync. A CalDAV change reads the event's `.ics` file, patches only the
 lines being changed, and puts it back guarded by its ETag. A copy of the next four months (and the last five weeks)
 lives in `~/.cache/blacksheep.calendar/`, and the widget reads one file from
 it. Every change you make is written straight to the provider, guarded by the

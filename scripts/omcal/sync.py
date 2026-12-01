@@ -9,7 +9,10 @@ window moves on to a new day, when a cursor has expired, or every six hours
 for Google. CalDAV has no delta: a calendar whose ctag has moved is simply
 fetched whole, and one whose ctag hasn't isn't fetched at all. An account that
 fails (signed out, keyring locked, offline) keeps its last good events and
-reports why, and never stops the other accounts syncing.
+reports why, and never stops the other accounts syncing. In the same way a
+calendar the provider won't serve (an HTTP error for it alone) keeps its last
+events and is named in the account's error, and the account's other
+calendars still sync; it is fetched whole again on the next pass.
 
 Files, all 0600 in a 0700 directory under $XDG_CACHE_HOME/blacksheep.calendar:
     state-<account>.json   calendars, cursors and events for one account
@@ -78,6 +81,7 @@ def sync_account(a, full, log):
                 if cid not in keep:
                     del st["calendars"][cid]
             st["events"] = {u: e for u, e in st["events"].items() if e["calendar"] in keep}
+            failed = []
             for cal in cals:
                 prev = st["calendars"].get(cal["id"], {})
                 cursor = prev.get("cursor")
@@ -88,12 +92,22 @@ def sync_account(a, full, log):
                 stale = a["provider"] == "google" and now - prev.get("fullAt", 0) > GOOGLE_FULL_EVERY
                 whole = full or moved or not cursor or stale
                 try:
-                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None if whole else cursor)
-                except (graph.DeltaExpired, auth.HttpError) as e:
-                    if whole or (isinstance(e, auth.HttpError) and e.code != 410):
-                        raise
-                    whole = True
-                    events, removed, cursor = _fetch(a, prov, tok, cal, window, None)
+                    try:
+                        events, removed, cursor = _fetch(a, prov, tok, cal, window, None if whole else cursor)
+                    except (graph.DeltaExpired, auth.HttpError) as e:
+                        if whole or (isinstance(e, auth.HttpError) and e.code != 410):
+                            raise
+                        whole = True
+                        events, removed, cursor = _fetch(a, prov, tok, cal, window, None)
+                except auth.HttpError as e:
+                    # This calendar alone: it keeps the events it had, and
+                    # without a cursor it is fetched whole next time.
+                    name = cal.get("name") or cal["id"]
+                    reason = _reason(prov, e)
+                    failed.append("%s: %s" % (name, reason))
+                    st["calendars"][cal["id"]] = dict(cal, cursor=None, fullAt=prev.get("fullAt", 0), error=reason)
+                    log("  %s / %s: couldn't sync (%s)" % (a["name"], name, e))
+                    continue
                 if whole:
                     st["events"] = {u: e for u, e in st["events"].items() if e["calendar"] != cal["id"]}
                 for u in removed:
@@ -106,6 +120,8 @@ def sync_account(a, full, log):
                     "full" if whole else "delta", len(events), len(removed)))
             st["windowDay"], st["window"] = day, window
             st["lastSync"] = now
+            if failed:
+                status, error = "error", "; ".join(failed)
     except auth.AuthError as e:
         status, error = "signin", str(e)
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
@@ -115,6 +131,11 @@ def sync_account(a, full, log):
     st["status"], st["error"] = status, error
     write_private(path, st)
     return st
+
+
+def _reason(prov, e):
+    """A calendar's HTTP error in a few words (CalDAV), or as the provider said it."""
+    return caldav.short_reason(e) if prov is caldav else str(e)
 
 
 def with_notes(fresh, stored):
@@ -145,10 +166,12 @@ def publish(accounts, states):
                                 "lastSync": st.get("lastSync"), "signin": auth.signin_command(a)})
         # Every calendar the account has, shown or not, so the widget can offer
         # the same choice as calendar-ctl hide/show.
+        # error says why a calendar couldn't be read on the last pass ("" when it was).
         for c in st.get("known", []):
             out["calendars"].append({"account": a["name"], "id": c["id"], "name": c.get("name", ""),
                                      "color": c.get("color", ""), "primary": c.get("primary", False),
-                                     "editable": c.get("editable", False), "shown": c.get("shown", True)})
+                                     "editable": c.get("editable", False), "shown": c.get("shown", True),
+                                     "error": (st.get("calendars", {}).get(c["id"]) or {}).get("error", "")})
         out["events"].extend(e for e in st.get("events", {}).values() if e["status"] != "cancelled")
     out["events"] = dedupe(out["events"], out["calendars"])
     out["events"].sort(key=sort_key)
@@ -164,6 +187,10 @@ def dedupe(events, calendars):
     the same event can arrive many times. The copy kept is the one that can be
     edited, then the one on a primary calendar; the rest are listed in alsoIn.
     The state files keep every copy: this only shapes what is displayed.
+
+    Two look-alikes in one calendar are two events (two "Focus" blocks at the
+    same time), never copies of one: each is kept, and takes at most one copy
+    from each other calendar.
     """
     cals = {(c["account"], c["id"]): c for c in calendars}
 
@@ -177,10 +204,21 @@ def dedupe(events, calendars):
     out = []
     for group in groups.values():
         group.sort(key=rank)
-        keep = dict(group[0])
-        keep["alsoIn"] = ["%s: %s" % (e["account"], cals.get((e["account"], e["calendar"]), {}).get("name", ""))
-                          for e in group[1:]]
-        out.append(keep)
+        # Each copy joins the first kept event with nothing yet from its calendar.
+        kept = []
+        for e in group:
+            where = (e["account"], e["calendar"])
+            home = next((k for k in kept if where not in k[1]), None)
+            if home is None:
+                kept.append((e, {where}, []))
+            else:
+                home[1].add(where)
+                home[2].append(e)
+        for first, _, copies in kept:
+            keep = dict(first)
+            keep["alsoIn"] = ["%s: %s" % (e["account"], cals.get((e["account"], e["calendar"]), {}).get("name", ""))
+                              for e in copies]
+            out.append(keep)
     return out
 
 
