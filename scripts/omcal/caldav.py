@@ -347,9 +347,10 @@ def resource_events(account, cal, data, etag, window, me="", href=""):
     href is the resource's own address, kept on each event for writing back.
 
     An expanded series arrives as one VEVENT per occurrence, each with its
-    RECURRENCE-ID. One still carrying its RRULE is expanded here, with its
-    EXDATEs skipped and any modified occurrence (a VEVENT of the same UID
-    with a RECURRENCE-ID) taking the place of the one it replaces.
+    RECURRENCE-ID. One still carrying its RRULE (or RDATEs) is expanded here:
+    the rule's starts and the RDATEs, less the EXDATEs, with any modified
+    occurrence (a VEVENT of the same UID with a RECURRENCE-ID) taking the
+    place of the one it replaces.
     """
     lo = datetime.fromisoformat(window[0].replace("Z", "+00:00"))
     hi = datetime.fromisoformat(window[1].replace("Z", "+00:00"))
@@ -367,10 +368,12 @@ def resource_events(account, cal, data, etag, window, me="", href=""):
             continue
         span = _length(v, start)
         rrule = v.value("RRULE")
-        if rrule and not v.get("RECURRENCE-ID"):
+        rdates = [t for t in ical.value_times(v.all("RDATE")) if type(t) is type(start)]
+        if (rrule or rdates) and not v.get("RECURRENCE-ID"):
             skip = {ical.instant_key(t) for t in ical.value_times(v.all("EXDATE"))} | overridden
-            starts = [t for t in ical.occurrences(start, rrule, hi, v.value("UID"))
-                      if ical.instant_key(t) not in skip]
+            ruled = ical.occurrences(start, rrule, hi, v.value("UID"), window_start=lo - span) if rrule else [start]
+            starts = sorted({ical.instant_key(t): t for t in ruled + rdates}.values(), key=ical.instant_key)
+            starts = [t for t in starts if ical.instant_key(t) not in skip]
             series = True
         elif not v.get("RECURRENCE-ID") and v.value("UID") in in_series:
             starts, series = [start], True
@@ -478,27 +481,50 @@ def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href
         "etag": etag,
         "href": href,
         "recurrenceId": rid_key,
-        "remind": reminders(v),
+        "remind": reminders(v, start, end - start, one_off=rid_key is None),
         **fields,
     }
 
 
-def reminders(v):
+def reminders(v, start=None, span=None, one_off=True):
     """Minutes before the start of each pop-up (DISPLAY) or sound (AUDIO) alarm.
 
-    Only alarms set relative to the start count; one at a fixed time, or
-    after the start, isn't a "minutes before" reminder.
+    An alarm may be set before or after the start or the end (RELATED=END),
+    or at a fixed time (VALUE=DATE-TIME): each is counted back to minutes
+    before the start. A timed event's alarms count up to its start (one after
+    it isn't a reminder to go). An all-day event's count from midnight
+    through the day, so Apple's default "on the day at 9 AM" (TRIGGER:PT9H)
+    is -540: 9:00 that morning. A fixed time on an occurrence of a series
+    is skipped: each occurrence carries the series' alarm, and it would
+    fire for all of them at once.
     """
+    all_day = start is not None and not isinstance(start, datetime)
     out = set()
     for alarm in v.subs:
         if alarm.name != "VALARM" or alarm.value("ACTION").upper() not in ("DISPLAY", "AUDIO"):
             continue
         trig = alarm.get("TRIGGER")
-        if not trig or trig[1].get("VALUE", "").upper() == "DATE-TIME" or trig[1].get("RELATED", "START").upper() != "START":
+        if not trig:
             continue
-        d = ical.duration(trig[0])
-        if d is not None and d <= timedelta(0):
-            out.add(int(-d.total_seconds() // 60))
+        value, params = trig
+        if params.get("VALUE", "").upper() == "DATE-TIME":
+            at = ical.parse_time(value) if start is not None and one_off else None
+            if not isinstance(at, datetime):
+                continue
+            begin = start if not all_day else datetime(start.year, start.month, start.day, tzinfo=ical._local_zone())
+            before = begin - at
+        else:
+            d = ical.duration(value)
+            if d is None:
+                continue
+            if params.get("RELATED", "START").upper() == "END":
+                if span is None:
+                    continue
+                d += span
+            before = -d
+        minutes = int(before.total_seconds() // 60)
+        if minutes >= 0 or all_day and span is not None and -minutes < span.total_seconds() // 60:
+            out.add(minutes)
     return sorted(out)
 
 

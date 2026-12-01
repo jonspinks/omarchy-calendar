@@ -4,7 +4,8 @@
     value_time(prop)       DTSTART and friends as a date or an aware datetime
     duration(text)         "-PT15M" as a timedelta
     occurrences(ev, ...)   a series' starts inside a window, when the server
-                           handed back a rule instead of expanding it
+                           handed back a rule instead of expanding it (or
+                           couldn't expand it: see caldav.fetch)
 
 Only what the calendar shows is read. VTIMEZONE bodies are skipped: a TZID is
 looked up in the system's zoneinfo instead, which is what Fastmail and most
@@ -201,10 +202,14 @@ def value_time(prop):
 
 
 def value_times(props):
-    """Every value of properties that may list several (EXDATE, RDATE)."""
+    """Every value of properties that may list several (EXDATE, RDATE).
+
+    An RDATE may be a PERIOD ("20261204T150000Z/PT1H"); its start is the time.
+    """
     out = []
     for value, params in props:
         for v in value.split(","):
+            v = v.split("/", 1)[0]
             if v.strip():
                 out.append(parse_time(v, params.get("TZID"), params.get("VALUE", "").upper() == "DATE"))
     return out
@@ -231,12 +236,9 @@ def instant_key(t):
 
 DAYS = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
 FREQS = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
-# The rule parts this expander understands, per frequency. Anything else
-# (BYSETPOS, BYMONTH, BYWEEKNO, HOURLY...) gets the first occurrence only.
-UNDERSTOOD = {"DAILY": {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST"},
-              "WEEKLY": {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY"},
-              "MONTHLY": {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", "BYMONTHDAY"},
-              "YEARLY": {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST"}}
+# The rule parts this expander follows. Anything else (BYWEEKNO, BYYEARDAY,
+# BYHOUR and the finer frequencies...) gets the first occurrence only.
+UNDERSTOOD = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS"}
 # However odd the rule, the expander stops after this many periods.
 MAX_STEPS = 5000
 
@@ -251,18 +253,30 @@ def rule(text):
     return out
 
 
-def occurrences(start, rrule, window_end, uid=""):
+def _ints(text, lo, hi):
+    """ "1,-1" as [1, -1]: each within lo..hi and never 0, or ValueError."""
+    out = [int(x) for x in text.split(",")]
+    if any(not x or not lo <= x <= hi for x in out):
+        raise ValueError(text)
+    return out
+
+
+def occurrences(start, rrule, window_end, uid="", window_start=None):
     """A series' occurrence starts, from its first through window_end.
 
     start is the series' DTSTART (a date or an aware datetime); occurrences
     keep its wall-clock time in its own zone, so a 9:00 meeting stays at 9:00
     across a DST change. COUNT counts from the first occurrence, wherever the
-    window starts. A rule this can't follow yields just the first occurrence,
-    with a warning: a calendar with one event too few beats a wrong one.
+    window starts. window_start, when given, lets a rule without COUNT skip
+    the years before the window (a daily series begun in 2010 would otherwise
+    run out of steps before it got there); starts before it may still come
+    back, so the caller filters. A rule this can't follow yields just the
+    first occurrence, with a warning: a calendar with one event too few beats
+    a wrong one.
     """
     r = rule(rrule)
     freq = r.get("FREQ")
-    if freq not in FREQS or set(r) - UNDERSTOOD[freq] or (freq == "MONTHLY" and "BYDAY" in r and "BYMONTHDAY" in r):
+    if freq not in FREQS or set(r) - UNDERSTOOD:
         warn("can't follow the rule %r of %s; showing only its first occurrence" % (rrule, uid or "an event"))
         return [start]
     try:
@@ -270,24 +284,52 @@ def occurrences(start, rrule, window_end, uid=""):
         count = int(r["COUNT"]) if "COUNT" in r else None
         until = _until(r.get("UNTIL"), start)
         days = [_byday(x) for x in r["BYDAY"].split(",")] if "BYDAY" in r else []
-        monthdays = [int(x) for x in r["BYMONTHDAY"].split(",")] if "BYMONTHDAY" in r else []
+        monthdays = _ints(r["BYMONTHDAY"], -31, 31) if "BYMONTHDAY" in r else []
+        months = _ints(r["BYMONTH"], 1, 12) if "BYMONTH" in r else []
+        setpos = _ints(r["BYSETPOS"], -366, 366) if "BYSETPOS" in r else []
     except (ValueError, KeyError):
         warn("can't read the rule %r of %s; showing only its first occurrence" % (rrule, uid or "an event"))
         return [start]
-    if freq == "WEEKLY" and any(n for n, _ in days):
-        warn("a weekly rule with numbered days (%r) in %s; showing only its first occurrence" % (rrule, uid))
+    if freq in ("DAILY", "WEEKLY") and any(n for n, _ in days):
+        # "2TU" means something only within a month or a year.
+        warn("a %s rule with numbered days (%r) in %s; showing only its first occurrence"
+             % (freq.lower(), rrule, uid or "an event"))
         return [start]
     if not isinstance(start, datetime) and isinstance(window_end, datetime):
         window_end = window_end.date()
+    d0 = start.date() if isinstance(start, datetime) else start
+    first = _skip(freq, d0, window_start, interval) if count is None and window_start is not None else 0
+    wkst = DAYS.get(r.get("WKST"), 0)
     out = []
-    for step in range(MAX_STEPS):
-        for t in sorted(_period(freq, start, step * interval, days, monthdays, DAYS.get(r.get("WKST"), 0))):
+    for step in range(first, first + MAX_STEPS):
+        found = sorted(set(_period(freq, d0, step * interval, days, monthdays, months, wkst)))
+        if setpos:
+            found = sorted({found[p - 1 if p > 0 else p] for p in setpos if -len(found) <= p <= len(found)})
+        for day in found:
+            t = _at(start, day)
             if t < start:
                 continue
             if (until is not None and t > until) or (count is not None and len(out) >= count) or t > window_end:
                 return out
             out.append(t)
     return out
+
+
+def _skip(freq, d0, window_start, interval):
+    """Whole periods (of the rule's interval) to pass over before window_start,
+    less one to spare, so nothing near its start is missed."""
+    lo = window_start.date() if isinstance(window_start, datetime) else window_start
+    if lo <= d0:
+        return 0
+    if freq == "DAILY":
+        n = (lo - d0).days
+    elif freq == "WEEKLY":
+        n = (lo - d0).days // 7
+    elif freq == "MONTHLY":
+        n = (lo.year - d0.year) * 12 + lo.month - d0.month
+    else:
+        n = lo.year - d0.year
+    return max(0, n // interval - 1)
 
 
 def _byday(text):
@@ -320,34 +362,70 @@ def _at(start, day):
     return day
 
 
-def _period(freq, start, n, days, monthdays, wkst):
-    """Every candidate start in the n-th period (day, week, month, year) after start's."""
-    d0 = start.date() if isinstance(start, datetime) else start
+def _period(freq, d0, n, days, monthdays, months, wkst):
+    """Every candidate day in the n-th period (day, week, month, year) after d0's.
+
+    RFC 5545 3.3.10: in a DAILY rule BYMONTH, BYMONTHDAY and BYDAY only limit
+    the day; WEEKLY expands BYDAY within the week (BYMONTHDAY, which the RFC
+    doesn't allow there, limits it as dateutil does: every day of the week
+    when there's no BYDAY); MONTHLY expands BYMONTHDAY
+    or BYDAY within the month (both: the days that are both); YEARLY expands
+    BYMONTH, then BYMONTHDAY or BYDAY within those months, or BYDAY alone
+    within the whole year. Without them a period's day is d0's own.
+    """
     if freq == "DAILY":
-        return [_at(start, d0 + timedelta(days=n))]
+        d = d0 + timedelta(days=n)
+        ok = (not months or d.month in months) and (not days or d.weekday() in {wd for _, wd in days}) \
+            and (not monthdays or d.day in _month_days(d.year, d.month, [], monthdays, None))
+        return [d] if ok else []
     if freq == "WEEKLY":
         week = d0 - timedelta(days=(d0.weekday() - wkst) % 7) + timedelta(weeks=n)
-        wanted = [wd for _, wd in days] or [d0.weekday()]
-        return [_at(start, week + timedelta(days=(wd - wkst) % 7)) for wd in set(wanted)]
+        wanted = {wd for _, wd in days} or (set(range(7)) if monthdays else {d0.weekday()})
+        out = [week + timedelta(days=(wd - wkst) % 7) for wd in wanted]
+        return [d for d in out if (not months or d.month in months)
+                and (not monthdays or d.day in _month_days(d.year, d.month, [], monthdays, None))]
     if freq == "MONTHLY":
         y, m = d0.year + (d0.month - 1 + n) // 12, (d0.month - 1 + n) % 12 + 1
-        return [_at(start, d) for d in _month_days(y, m, days, monthdays or ([] if days else [d0.day]))]
+        if months and m not in months:
+            return []
+        return [date(y, m, d) for d in _month_days(y, m, days, monthdays, d0.day)]
     y = d0.year + n
-    try:
-        return [_at(start, d0.replace(year=y))]
-    except ValueError:   # 29 February in a year without one
-        return []
-
-
-def _month_days(y, m, days, monthdays):
-    last = (date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1)).day
+    if days and not months and not monthdays:
+        return _year_days(y, days)
     out = []
-    for md in monthdays:
-        d = md if md > 0 else last + 1 + md
-        if 1 <= d <= last:   # the 31st is skipped in a shorter month, as RFC 5545 says
-            out.append(date(y, m, d))
+    for m in months or (range(1, 13) if monthdays or days else [d0.month]):
+        out.extend(date(y, m, d) for d in _month_days(y, m, days, monthdays, d0.day))
+    return out
+
+
+def _month_days(y, m, days, monthdays, default):
+    """The days of one month a rule picks: BYMONTHDAY, BYDAY ("2TU" is the
+    month's second Tuesday), both (the days in each), or else default (the
+    series' own day of the month, skipped where the month is shorter, as RFC
+    5545 says)."""
+    last = (date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1)).day
+    by_date = {d if d > 0 else last + 1 + d for d in monthdays} & set(range(1, last + 1))
+    by_day = set()
     for nth, wd in days:
-        all_wd = [date(y, m, d) for d in range(1, last + 1) if date(y, m, d).weekday() == wd]
+        all_wd = [d for d in range(1, last + 1) if date(y, m, d).weekday() == wd]
+        if nth == 0:
+            by_day.update(all_wd)
+        elif -len(all_wd) <= nth <= len(all_wd):
+            by_day.add(all_wd[nth - 1] if nth > 0 else all_wd[nth])
+    if monthdays and days:
+        return sorted(by_date & by_day)
+    if monthdays or days:
+        return sorted(by_date or by_day)
+    return [default] if default is not None and default <= last else []
+
+
+def _year_days(y, days):
+    """BYDAY across a whole year: "MO" is every Monday, "20MO" the 20th."""
+    jan1 = date(y, 1, 1)
+    every = [jan1 + timedelta(days=k) for k in range((date(y + 1, 1, 1) - jan1).days)]
+    out = []
+    for nth, wd in days:
+        all_wd = [d for d in every if d.weekday() == wd]
         if nth == 0:
             out.extend(all_wd)
         elif -len(all_wd) <= nth <= len(all_wd):

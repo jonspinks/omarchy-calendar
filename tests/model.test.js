@@ -162,6 +162,20 @@ e.guestText = ""; e.title = "New"; e.invited = ["new@x.co"]; e.series = true
 eq(M.draftArgs(e).args, ["update", "P/c/1", "--title", "New", "--invite", "new@x.co", "--series"], "guests: with a title, for the series")
 
 
+// An all-day event's reminder on its own day (Apple's "9 AM on the day": -540)
+// fires that morning, not never; the day before at 9 (900) still fires too.
+const dayEv = { uid: "a/c/d", account: "a", calendar: "c", title: "Trip", allDay: true, start: "2026-10-18",
+                end: "2026-10-19", status: "confirmed", remind: [-540, 900], response: "organizer" }
+const dayCals = { "a/c": { shown: true } }
+const nineOnTheDay = new Date(2026, 9, 18, 9, 2).getTime()
+const dueDay = M.dueReminders({ events: [dayEv] }, dayCals, nineOnTheDay, {})
+eq(dueDay.map(function(r) { return [r.id, M.reminderText(r, "Family", false).body.split(" · ")[0]] }),
+   [["a/c/d@" + new Date(2026, 9, 18, 9, 0).getTime(), "today"]], "reminders: on an all-day event's own day")
+eq(M.dueReminders({ events: [dayEv] }, dayCals, new Date(2026, 9, 18, 9, 30).getTime(), {}).length, 0,
+   "reminders: an all-day one's late limit counts from it")
+eq(M.dueReminders({ events: [dayEv] }, dayCals, new Date(2026, 9, 17, 9, 1).getTime(), {}).map(function(r) { return r.id }),
+   ["a/c/d@" + new Date(2026, 9, 17, 9, 0).getTime()], "reminders: the day before still fires")
+
 // One reminder per reminder, however many monitors run the widget.
 const uid = "Work/AAMkAGFlM2I3MzQ2LWIyY2YtNDk1OC05OWNlLTlkNmM1ZWEzNjVjOABGAAAAAABrWEN4QHQSQZkyyBZHFxZPBwAwQ5yla4kITqFX-eujOloEAADLjJ_0AAA=/x"
 const a = M.claimName(uid + "@1790000000000")
@@ -355,6 +369,15 @@ eq(M.dragArgs(dragEv, when(2026, 11, 13, 14, 0), when(2026, 11, 13, 14, 30)).arg
    ["update", "Google/c/abc", "--start", "2026-11-13 14:00", "--end", "2026-11-13 14:30", "--timed"], "dragArgs: update with the new times only")
 eq(M.dragArgs(dragEv, when(2026, 11, 12, 23, 30), when(2026, 11, 13, 0, 0)).args.slice(2, 6),
    ["--start", "2026-11-12 23:30", "--end", "2026-11-13 00:00"], "dragArgs: ending at midnight")
+// A deadline: DTSTART only, so it ends as it starts. Dragged or moved, it
+// keeps no length; it never becomes a day long.
+const deadline = Object.assign({}, dragEv, { start: "2026-11-12T19:00:00Z", end: "2026-11-12T19:00:00Z" })
+const dl = Date.parse(deadline.start) + 3600000
+eq(M.dragArgs(deadline, dl, dl).args.slice(2, 6),
+   ["--start", "2026-11-12 15:00", "--end", "2026-11-12 15:00"], "dragArgs: a zero-length event stays zero-length")
+eq(M.draftLength(M.eventDraft(deadline)), 0, "draftLength: zero")
+eq(M.moveStart(M.eventDraft(deadline), "2026-11-13", "16:00"),
+   { date: "2026-11-13", endDate: "2026-11-13", from: "16:00", to: "16:00" }, "moveStart: zero length stays zero")
 
 // Moving to another calendar
 const mine = { uid: "E/cal/1", account: "E", calendar: "cal", title: "Plan", location: "", busy: true,
