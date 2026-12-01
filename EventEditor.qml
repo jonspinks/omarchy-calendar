@@ -50,6 +50,20 @@ Item {
   }
   readonly property bool invitation: !!event && !event.organizer
   readonly property bool removable: !!event && (event.editable || event.calendarEditable)
+  // Whether the account's server sends invitations, cancellations and
+  // replies (a new event: the chosen calendar's account). Radicale doesn't:
+  // there nobody would hear an answer, a guest added or taken off, or a
+  // deletion, so none of that is offered or promised.
+  readonly property bool schedules: {
+    if (!creating) return !event || event.scheduling !== false
+    for (var i = 0; i < calendars.length; i++)
+      if (calendars[i].value === calendarRef) return calendars[i].scheduling !== false
+    return true
+  }
+  // An answer is written into your copy of the event, so a calendar you can
+  // only read can't take one.
+  readonly property bool canRespond: invitation && schedules && !!event.calendarEditable
+  readonly property bool guestsEditable: editable && schedules
   readonly property bool recurring: !!event && event.recurring
   // An event you organise can move to another of your calendars with Save.
   readonly property bool movable: !creating && Model.movable(event)
@@ -199,7 +213,9 @@ Item {
     for (var k in draft) d[k] = draft[k]
     d.title = titleField.text
     d.location = locationField.text
-    d.invite = inviteField.text
+    // Hidden for a calendar whose server sends no invitations: nothing typed
+    // there before the calendar changed goes with it.
+    d.invite = editor.schedules ? inviteField.text : ""
     d.date = dateField.date
     d.endDate = endDateField.date
     d.from = fromField.text
@@ -501,7 +517,8 @@ Item {
     wrapMode: TextEdit.Wrap
     selectByMouse: true
     selectByKeyboard: true
-    placeholderText: "Agenda, a link, anything the invitation should say"
+    placeholderText: editor.schedules ? "Agenda, a link, anything the invitation should say"
+                                      : "Agenda, a link, anything to keep with it"
     font.family: editor.fontFamily
     font.pixelSize: Style.font.body
     color: editor.foreground
@@ -543,7 +560,7 @@ Item {
     Keys.onPressed: function(event) { editor.fieldKey(event) }
 
     Caption {
-      text: editor.creating ? "NEW EVENT" : editor.editable ? "EDIT EVENT" : "INVITATION"
+      text: editor.creating ? "NEW EVENT" : editor.editable ? "EDIT EVENT" : editor.invitation ? "INVITATION" : "EVENT"
     }
 
     Field {
@@ -774,7 +791,7 @@ Item {
 
     // ---- Who's invited, and what they said.
     Column {
-      visible: editor.showGuests && !editor.creating && (editor.hasGuests || editor.editable)
+      visible: editor.showGuests && !editor.creating && (editor.hasGuests || editor.guestsEditable)
       width: parent.width
       spacing: Style.space(4)
 
@@ -852,7 +869,7 @@ Item {
             id: answerLabel
             // The answers line up whether or not a row can be taken off.
             anchors.right: parent.right
-            anchors.rightMargin: editor.editable ? rowButton.implicitWidth + Style.space(4) : 0
+            anchors.rightMargin: editor.guestsEditable ? rowButton.implicitWidth + Style.space(4) : 0
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: guestRow.removing ? "Take off" : guestRow.modelData.answer
@@ -863,7 +880,7 @@ Item {
 
           Button {
             id: rowButton
-            visible: editor.editable && !guestRow.modelData.fixed
+            visible: editor.guestsEditable && !guestRow.modelData.fixed
             enabled: !editor.saving
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
@@ -900,7 +917,8 @@ Item {
       // Add guests: one or several addresses, then Enter or Add. They're
       // invited when the event is saved.
       Item {
-        visible: editor.editable
+        objectName: "guestAdd"
+        visible: editor.guestsEditable
         width: parent.width
         height: guestField.implicitHeight
 
@@ -981,7 +999,7 @@ Item {
       id: inviteField
       objectName: "inviteField"
       readonly property bool canEdit: editor.editable && !editor.saving
-      visible: editor.creating
+      visible: editor.creating && editor.schedules
       width: parent.width
       readOnly: true
       cursorVisible: activeFocus && canEdit
@@ -1012,17 +1030,18 @@ Item {
 
     SuggestList {
       target: "invite"
-      visible: editor.creating && editor.inviteSuggestOpen && editor.invitePicks.length > 0
+      visible: editor.creating && editor.schedules && editor.inviteSuggestOpen && editor.invitePicks.length > 0
       picks: editor.invitePicks
       onPicked: function(email) { editor.pickInvite(email) }
     }
 
     Toggle {
-      visible: editor.recurring && (editor.editable || editor.invitation)
+      visible: editor.recurring && (editor.editable || editor.canRespond)
       width: parent.width
       label: "Every occurrence"
-      description: editor.editable ? "Title, place, guests and delete apply to the whole series; times move one at a time"
-                                   : "Answer for the whole series"
+      description: editor.guestsEditable ? "Title, place, guests and delete apply to the whole series; times move one at a time"
+                 : editor.editable ? "Title, place and delete apply to the whole series; times move one at a time"
+                 : "Answer for the whole series"
       checked: editor.series
       foreground: editor.foreground
       fontFamily: editor.fontFamily
@@ -1030,9 +1049,10 @@ Item {
       onClicked: if (!editor.saving) editor.series = !editor.series
     }
 
-    // Someone else's event: answer it.
+    // Someone else's event: answer it, where the organiser will hear.
     Row {
-      visible: editor.invitation && !!editor.event
+      objectName: "answerRow"
+      visible: editor.canRespond
       spacing: Style.space(6)
 
       Repeater {
@@ -1087,8 +1107,9 @@ Item {
           bordered: editor.confirmingDelete
           iconText: "󰆴"
           text: editor.confirmingDelete ? (editor.series ? "Delete the series?" : "Really delete?") : "Delete"
-          tooltipText: editor.invitation ? "Take it off your calendar (decline to tell the organiser)"
-                                         : "Delete it; guests get a cancellation"
+          tooltipText: !editor.schedules ? "Delete it from this calendar (nobody is emailed)"
+                     : editor.invitation ? "Take it off your calendar (decline to tell the organiser)"
+                     : "Delete it; guests get a cancellation"
           foreground: editor.confirmingDelete ? Color.urgent : editor.foreground
           fontFamily: editor.fontFamily
           onClicked: {

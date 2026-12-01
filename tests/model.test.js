@@ -206,6 +206,17 @@ const idx = M.indexEvents({
 }, true)
 eq(idx.byDay["2026-10-02"].map(function(r) { return [r.account, r.editable, "answerable" in r] }).sort(),
    [["F", true, false], ["G", true, false]], "indexEvents: caldav events edit like the others")
+// Whether the account's server sends invitations and replies rides on each row.
+const sidx = M.indexEvents({
+  accounts: [{ name: "G", provider: "google", scheduling: true }, { name: "R", provider: "caldav", scheduling: false }],
+  calendars: [{ account: "G", id: "c", name: "C", editable: true }, { account: "R", id: "w", name: "W", editable: true }],
+  events: ["G/c", "R/w"].map(function(ref) {
+    return { uid: ref + "/1", account: ref[0], calendar: ref.slice(2), title: "x", allDay: true,
+             start: "2026-10-02", end: "2026-10-03", status: "confirmed", response: "needsAction" }
+  })
+}, true)
+eq(sidx.byDay["2026-10-02"].map(function(r) { return [r.account, r.scheduling] }).sort(),
+   [["G", true], ["R", false]], "indexEvents: scheduling per account")
 
 // Notes: links clickable, everything else escaped.
 eq(M.notesHtml("Join:\nhttps://teams.microsoft.com/meet/1?p=a&b=c.\n<https://aka.ms/x> <b>", "#abc"),
@@ -377,6 +388,15 @@ eq(M.moveNote(mine, "P/primary", cals), "Guests get a new invitation, and a canc
 const gev = Object.assign({}, mine, { uid: "P/primary/1", account: "P", calendar: "primary" })
 eq(M.moveNote(gev, "P/family", cals), "", "moveNote: Google's own move within an account")
 eq(M.moveNote(Object.assign({}, mine, { guests: [] }), "P/primary", cals), "It is copied to the new calendar, and this one deleted.", "moveNote: no guests")
+// A server that sends no mail (Radicale) neither invites nor cancels.
+const quiet = cals.concat([{ value: "R/main", provider: "caldav", scheduling: false }])
+eq(M.moveNote(mine, "R/main", quiet), "The copy goes without its guests, and they get a cancellation for this one.",
+   "moveNote: into an account that sends no invitations")
+const rev = Object.assign({}, mine, { uid: "R/main/1", account: "R", calendar: "main", scheduling: false })
+eq(M.moveNote(rev, "P/primary", quiet), "It is copied to the new calendar, and guests get an invitation to it.",
+   "moveNote: out of an account that sends no cancellations")
+eq(M.moveNote(rev, "S/main", quiet.concat([{ value: "S/main", provider: "caldav", scheduling: false }])),
+   "It is copied to the new calendar without its guests, and this one deleted.", "moveNote: no mail either side")
 
 // Bounded day indexing (marketplace review #14402): one event can claim any span.
 const bw = { from: "2026-10-12", to: "2027-03-18" }

@@ -320,7 +320,8 @@ class Syncing(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.patches = [mock.patch.object(sync, "CACHE", self.dir),
                         mock.patch.object(auth, "hidden_calendars", return_value={}),
-                        mock.patch.object(caldav, "login", return_value=caldav.Session(HOME, ME, "pw"))]
+                        mock.patch.object(caldav, "login", return_value=caldav.Session(HOME, ME, "pw")),
+                        mock.patch.object(caldav, "schedules", return_value=True)]
         for p in self.patches:
             p.start()
         self.account = {"name": "F", "provider": "caldav", "email": ME, "url": HOME}
@@ -418,6 +419,84 @@ class Syncing(unittest.TestCase):
         with mock.patch.object(caldav, "calendars", side_effect=auth.AuthError("refused")):
             st = sync.sync_account(self.account, False, lambda *_: None)
         self.assertEqual(st["status"], "signin")
+
+
+def _options_server(*dav_lines, status=200):
+    """A one-request stub on this machine answering OPTIONS with these DAV lines."""
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_OPTIONS(self):
+            self.send_response(status)
+            for line in dav_lines:
+                self.send_header("DAV", line)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.handle_request, daemon=True).start()
+    return srv, caldav.Session("http://127.0.0.1:%d/me/" % srv.server_port, "me", "pw")
+
+
+class Scheduling(unittest.TestCase):
+    """Does the server send invitations and replies (RFC 6638 calendar-auto-schedule)?"""
+
+    def ask(self, *lines, status=200, unknown=True):
+        srv, session = _options_server(*lines, status=status)
+        try:
+            return caldav.schedules(session, unknown)
+        finally:
+            srv.server_close()
+
+    def test_from_the_dav_header(self):
+        # Radicale 3.9.2's header, word for word: it stores, it doesn't schedule.
+        self.assertFalse(self.ask("1, 2, 3, calendar-access, addressbook, extended-mkcol"))
+        self.assertTrue(self.ask("1, 2, 3, calendar-access, calendar-auto-schedule"))
+        # Features over several DAV lines are all read.
+        self.assertTrue(self.ask("1, 2, 3, access-control", "calendar-access, Calendar-Auto-Schedule"))
+        # No DAV header at all is a proxy's answer, not the server's: as unknown.
+        self.assertTrue(self.ask())
+        self.assertFalse(self.ask(unknown=False))
+
+    def test_a_server_that_wont_say_keeps_the_last_answer(self):
+        self.assertFalse(self.ask(status=405, unknown=False))
+        self.assertTrue(self.ask(status=501, unknown=True))
+
+    def test_fastmail_and_icloud_always_schedule(self):
+        with mock.patch.object(caldav.Session, "send", side_effect=AssertionError("asked")):
+            for url in ("https://caldav.fastmail.com/dav/calendars/user/me@fastmail.com/",
+                        "https://p42-caldav.icloud.com/1234/calendars/"):
+                self.assertTrue(caldav.schedules(caldav.Session(url, "me", "pw")))
+
+    def test_kept_with_the_account_and_published(self):
+        d = tempfile.mkdtemp()
+        asked = []
+        account = {"name": "R", "provider": "caldav", "email": "", "url": HOME}
+        with mock.patch.object(sync, "CACHE", d), \
+                mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)), \
+                mock.patch.object(auth, "hidden_calendars", return_value={}), \
+                mock.patch.object(caldav, "login", return_value=caldav.Session(HOME, ME, "pw")), \
+                mock.patch.object(caldav, "calendars", return_value=[dict(CAL, name="Work")]), \
+                mock.patch.object(caldav, "_request", return_value=_multistatus([])), \
+                mock.patch.object(caldav, "schedules", side_effect=lambda s, u=True: asked.append(u) or False):
+            st = sync.sync_account(account, False, lambda *_: None)
+            self.assertEqual((st["status"], st["scheduling"], asked), ("ok", False, [True]))
+            st = sync.sync_account(account, False, lambda *_: None)
+            self.assertEqual(asked, [True])   # once a day, not every pass
+            out = sync.publish([account, {"name": "G", "provider": "google"}], {"R": st, "G": {}})
+        shutil.rmtree(d)
+        self.assertEqual([a["scheduling"] for a in out["accounts"]], [False, True])
+
+
+def _multistatus(data, href="/dav/x.ics"):
+    return ('<d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav"><d:response>'
+            '<d:href>%s</d:href><d:propstat><d:prop><d:getetag>"e9"</d:getetag>'
+            '<cal:calendar-data>%s</cal:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status>'
+            '</d:propstat></d:response></d:multistatus>' % (href, ics(*data).replace("&", "&amp;"))).encode()
 
 
 def _google_shape():
