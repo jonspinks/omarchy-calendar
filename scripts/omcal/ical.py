@@ -8,9 +8,11 @@
 
 Only what the calendar shows is read. VTIMEZONE bodies are skipped: a TZID is
 looked up in the system's zoneinfo instead, which is what Fastmail and most
-servers write (IANA names like "America/Chicago"). A TZID zoneinfo doesn't
-know (Outlook's "Central Standard Time", or a made-up one) falls back to this
-machine's own zone: right for most invitations you'd see, and never a crash.
+servers write (IANA names like "America/Chicago"). Outlook's Windows names
+("GMT Standard Time", or a display name like "(UTC+01:00) Amsterdam, ...")
+are looked up in CLDR's table (winzones.py). A TZID that is neither (Outlook's
+"Customized Time Zone", or a made-up one) falls back to this machine's own
+zone, with a warning: never a crash.
 """
 
 import os
@@ -18,6 +20,8 @@ import re
 import sys
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from . import winzones
 
 # Properties whose values are TEXT, and so carry backslash escapes.
 TEXT = {"SUMMARY", "LOCATION", "DESCRIPTION", "COMMENT", "CATEGORIES"}
@@ -164,16 +168,32 @@ def _local_zone():
         return current
 
 
+def zone_name(tzid):
+    """The IANA name a TZID stands for, or "" when it names no zone known here."""
+    # Some writers prefix the IANA name ("/mozilla.org/20050126_1/America/Chicago").
+    parts = (tzid or "").strip().strip('"').strip("/").split("/")
+    for k in range(len(parts)):
+        name = "/".join(parts[k:])
+        try:
+            ZoneInfo(name)
+            return name
+        except (ZoneInfoNotFoundError, ValueError):
+            continue
+    return winzones.iana(tzid)
+
+
+_unknown = set()
+
+
 def zone(tzid):
-    """A TZID as a tzinfo; this machine's zone when zoneinfo doesn't know it."""
+    """A TZID as a tzinfo; this machine's zone when nothing here knows it."""
     if tzid:
-        # Some writers prefix the IANA name ("/mozilla.org/20050126_1/America/Chicago").
-        parts = tzid.strip("/").split("/")
-        for k in range(len(parts)):
-            try:
-                return ZoneInfo("/".join(parts[k:]))
-            except (ZoneInfoNotFoundError, ValueError):
-                continue
+        name = zone_name(tzid)
+        if name:
+            return ZoneInfo(name)
+        if tzid not in _unknown:
+            _unknown.add(tzid)
+            warn("unknown time zone %r; reading its times as this machine's" % tzid)
     return _local_zone()
 
 
