@@ -455,6 +455,16 @@ function indexEvents(data, use24h) {
   return { calendars: calendars, calendarList: calendarList, byDay: byDay, accounts: accounts }
 }
 
+// The time a month-grid chip leads with: the start on the day an event
+// starts, "until 01:00" on a later day it ends on, and none on a whole day in
+// between (those are bars, like all-day events). The start on every day read
+// as if a 23:00-01:00 job started again at 23:00 the next day.
+function chipTime(row, use24h) {
+  if (row.allDay) return ""
+  if (row.group === 1) return row.label
+  return clockLabel(new Date(row.start), use24h)
+}
+
 // Up to `max` distinct colours for a day's dots, in the day's own order.
 function dayColors(events, max) {
   var seen = {}, out = []
