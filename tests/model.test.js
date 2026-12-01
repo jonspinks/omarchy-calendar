@@ -169,6 +169,20 @@ e.guestText = ""; e.title = "New"; e.invited = ["new@x.co"]; e.series = true
 eq(M.draftArgs(e).args, ["update", "P/c/1", "--title", "New", "--invite", "new@x.co", "--series"], "guests: with a title, for the series")
 
 
+// An all-day event's reminder on its own day (Apple's "9 AM on the day": -540)
+// fires that morning, not never; the day before at 9 (900) still fires too.
+const dayEv = { uid: "a/c/d", account: "a", calendar: "c", title: "Trip", allDay: true, start: "2026-10-18",
+                end: "2026-10-19", status: "confirmed", remind: [-540, 900], response: "organizer" }
+const dayCals = { "a/c": { shown: true } }
+const nineOnTheDay = new Date(2026, 9, 18, 9, 2).getTime()
+const dueDay = M.dueReminders({ events: [dayEv] }, dayCals, nineOnTheDay, {})
+eq(dueDay.map(function(r) { return [r.id, M.reminderText(r, "Family", false).body.split(" · ")[0]] }),
+   [["a/c/d@" + new Date(2026, 9, 18, 9, 0).getTime(), "today"]], "reminders: on an all-day event's own day")
+eq(M.dueReminders({ events: [dayEv] }, dayCals, new Date(2026, 9, 18, 9, 30).getTime(), {}).length, 0,
+   "reminders: an all-day one's late limit counts from it")
+eq(M.dueReminders({ events: [dayEv] }, dayCals, new Date(2026, 9, 17, 9, 1).getTime(), {}).map(function(r) { return r.id }),
+   ["a/c/d@" + new Date(2026, 9, 17, 9, 0).getTime()], "reminders: the day before still fires")
+
 // One reminder per reminder, however many monitors run the widget.
 const uid = "Work/AAMkAGFlM2I3MzQ2LWIyY2YtNDk1OC05OWNlLTlkNmM1ZWEzNjVjOABGAAAAAABrWEN4QHQSQZkyyBZHFxZPBwAwQ5yla4kITqFX-eujOloEAADLjJ_0AAA=/x"
 const a = M.claimName(uid + "@1790000000000")

@@ -191,7 +191,7 @@ class Parsing(unittest.TestCase):
         self.assertEqual(e["notes"], "Agenda:\nOne\nJoin: https://acme.zoom.us/j/123456789?pwd=abc")
         self.assertEqual(e["join"], {"url": "https://acme.zoom.us/j/123456789?pwd=abc", "kind": "zoom"})
         self.assertEqual((e["response"], e["organizer"]), ("tentative", False))
-        self.assertEqual(e["remind"], [15])   # not the email alarm, nor the fixed-time one
+        self.assertEqual(e["remind"], [15, 60])   # not the email alarm; the fixed-time one is an hour before
         self.assertEqual((e["busy"], e["status"], e["recurring"], e["seriesId"]), (True, "confirmed", False, None))
         self.assertEqual((e["editable"], e["webLink"], e["etag"]), (False, "", '"e1"'))
         g = {x["email"].lower(): x for x in e["guests"]}
@@ -219,6 +219,28 @@ class Parsing(unittest.TestCase):
         self.assertEqual(by["d"]["end"], by["d"]["start"])
         # Your own event: no organiser, no guests.
         self.assertEqual((by["a"]["response"], by["a"]["organizer"], by["a"]["guests"]), ("organizer", True, []))
+
+    def test_alarms_on_the_day_at_a_fixed_time_and_from_the_end(self):
+        # Apple's all-day defaults: on the day at 9 AM, the day before at 9 AM,
+        # and one at a fixed time (15:00Z the day before: 9:00 in Denver, MDT).
+        apple = ("BEGIN:VEVENT\nUID:ad\nDTSTART;VALUE=DATE:20261018\nDTEND;VALUE=DATE:20261019\n"
+                 "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:PT9H\nEND:VALARM\n"
+                 "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-PT15H\nEND:VALARM\n"
+                 "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER;VALUE=DATE-TIME:20261017T150000Z\nEND:VALARM\n"
+                 "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:P1DT1H\nEND:VALARM\nEND:VEVENT")   # past its day: dropped
+        with mock.patch.object(ical, "_local_zone", return_value=ZoneInfo("America/Denver")):
+            [e] = events([apple])
+        self.assertEqual(e["remind"], [-540, 900])   # the fixed one is 900 too: 15 h before midnight
+        timed = ("BEGIN:VEVENT\nUID:tm\nDTSTART:20261003T120000Z\nDTEND:20261003T130000Z\n"
+                 "BEGIN:VALARM\nACTION:AUDIO\nTRIGGER;RELATED=END:-PT75M\nEND:VALARM\n"
+                 "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER;RELATED=END:-PT5M\nEND:VALARM\n"   # after the start
+                 "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER;VALUE=DATE-TIME:20261003T114500Z\nEND:VALARM\nEND:VEVENT")
+        [e] = events([timed])
+        self.assertEqual(e["remind"], [15])
+        # A fixed time on a series fires once, not for every occurrence: skipped there.
+        series = timed.replace("UID:tm", "UID:ts\nRRULE:FREQ=DAILY;COUNT=2").replace(
+            "BEGIN:VALARM\nACTION:AUDIO\nTRIGGER;RELATED=END:-PT75M\nEND:VALARM\n", "")
+        self.assertEqual([e["remind"] for e in events([series])], [[], []])
 
     def test_organised_by_me(self):
         [e] = events(["BEGIN:VEVENT\nUID:o\nDTSTART:20261003T120000Z\nORGANIZER:mailto:me@example.com\n"

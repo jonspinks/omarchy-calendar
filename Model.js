@@ -657,8 +657,12 @@ function dueReminders(data, calendars, nowMs, fired) {
     var cal = calendars[e.account + "/" + e.calendar]
     if (!cal || !cal.shown || e.status === "cancelled" || e.response === "declined") continue
     var start = startMs(e)
-    if (nowMs > start + LATE_LIMIT * 60000) continue
     var times = reminderTimes(e)
+    // An all-day event's reminder can be in its day (Apple's "9 AM on the
+    // day" is -540): late counts from the last reminder, not the start.
+    var last = start
+    for (var l = 0; l < times.length; l++) last = Math.max(last, start - times[l] * 60000)
+    if (nowMs > last + LATE_LIMIT * 60000) continue
     // The latest reminder already due is the one worth showing; earlier ones
     // for the same event are marked as fired alongside it.
     var best = null
