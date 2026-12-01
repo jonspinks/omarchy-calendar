@@ -34,7 +34,8 @@ Item {
   function lengthFor(m) {
     if (since < 0) return ""
     var length = m - since
-    if (length <= 0) length += 24 * 60
+    // Before the start runs past midnight; at the start is no length at all.
+    if (length < 0) length += 24 * 60
     return Model.lengthLabel(length)
   }
   function open() {

@@ -819,16 +819,16 @@ function lengthLabel(minutes) {
 }
 
 // Minutes from a draft's start to its end, read the way draftArgs reads them
-// (an end at or before the start on the same day runs past midnight). -1 when
-// a field doesn't parse.
+// (an end before the start on the same day runs past midnight; one equal to
+// it is an event with no length). -1 when a field doesn't parse.
 function draftLength(d) {
   var date = parseDateText(d.date), endDate = parseDateText(d.endDate || d.date)
   var f = parseClock(d.from), t = parseClock(d.to)
   if (!date || !endDate || f < 0 || t < 0) return -1
-  if (endDate === date && t <= f) endDate = addDays(date, 1)
+  if (endDate === date && t < f) endDate = addDays(date, 1)
   var ms = keyToDate(endDate).getTime() + t * 60000 - (keyToDate(date).getTime() + f * 60000)
   var mins = Math.round(ms / 60000)
-  return mins > 0 ? mins : -1
+  return mins >= 0 ? mins : -1
 }
 
 // Moving the start keeps the length, as in Outlook: { date, endDate, from, to }
@@ -1001,8 +1001,10 @@ function draftArgs(d) {
     var f = parseClock(d.from), t = parseClock(d.to)
     if (f < 0) return { error: "The start time should look like 14:30 or 2:30pm." }
     if (t < 0) return { error: "The end time should look like 15:30 or 3:30pm." }
-    // An end at or before the start on the same day means it runs past midnight.
-    if (endDate === date && t <= f) endDate = addDays(date, 1)
+    // An end before the start on the same day means it runs past midnight.
+    // One equal to it is an event with no length (a deadline: DTSTART only,
+    // as RFC 5545 allows), dragged or moved as it is, never made a day long.
+    if (endDate === date && t < f) endDate = addDays(date, 1)
     if (endDate < date) return { error: "The end can't be before the start." }
     start = date + " " + clockInput(f); end = endDate + " " + clockInput(t)
   }

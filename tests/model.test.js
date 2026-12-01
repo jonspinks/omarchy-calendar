@@ -369,6 +369,15 @@ eq(M.dragArgs(dragEv, when(2026, 11, 13, 14, 0), when(2026, 11, 13, 14, 30)).arg
    ["update", "Google/c/abc", "--start", "2026-11-13 14:00", "--end", "2026-11-13 14:30", "--timed"], "dragArgs: update with the new times only")
 eq(M.dragArgs(dragEv, when(2026, 11, 12, 23, 30), when(2026, 11, 13, 0, 0)).args.slice(2, 6),
    ["--start", "2026-11-12 23:30", "--end", "2026-11-13 00:00"], "dragArgs: ending at midnight")
+// A deadline: DTSTART only, so it ends as it starts. Dragged or moved, it
+// keeps no length; it never becomes a day long.
+const deadline = Object.assign({}, dragEv, { start: "2026-11-12T19:00:00Z", end: "2026-11-12T19:00:00Z" })
+const dl = Date.parse(deadline.start) + 3600000
+eq(M.dragArgs(deadline, dl, dl).args.slice(2, 6),
+   ["--start", "2026-11-12 15:00", "--end", "2026-11-12 15:00"], "dragArgs: a zero-length event stays zero-length")
+eq(M.draftLength(M.eventDraft(deadline)), 0, "draftLength: zero")
+eq(M.moveStart(M.eventDraft(deadline), "2026-11-13", "16:00"),
+   { date: "2026-11-13", endDate: "2026-11-13", from: "16:00", to: "16:00" }, "moveStart: zero length stays zero")
 
 // Moving to another calendar
 const mine = { uid: "E/cal/1", account: "E", calendar: "cal", title: "Plan", location: "", busy: true,
