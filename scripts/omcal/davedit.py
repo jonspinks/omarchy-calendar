@@ -375,6 +375,53 @@ def _guests(b, me, invite, uninvite, strict):
     return True
 
 
+# ------------------------------------------------------------------ move
+
+# What a server says when it won't MOVE between its calendars (no MOVE at all,
+# not across collections, a destination it won't take): edit.move then copies.
+MOVE_REFUSED = {400, 403, 405, 409, 415, 501, 502}
+
+
+def move(a, session, e, target):
+    """The event's resource, whole, into another calendar of the same account.
+
+    WebDAV MOVE (RFC 4918 9.9): the server moves the file itself, so the UID,
+    alarms, time zones, URL, categories, guests and their answers all stay
+    exactly as they were. Between two calendar collections no scheduling
+    happens (RFC 6638 3.2.3.4): guests hear nothing. Guarded by the local
+    copy's ETag, and never over a resource already at the destination.
+
+    Returns (href, text, etag) as the new calendar now holds it, or None when
+    the server won't move it (nothing has changed on the server then).
+    """
+    _check(e)
+    name = e["href"].rstrip("/").rsplit("/", 1)[-1]
+    dest = target["href"].rstrip("/") + "/" + name
+    from .caldav import same_service
+    if not same_service(session.url, dest):
+        return None
+    headers = {"Destination": dest, "Overwrite": "F"}
+    if e.get("etag"):
+        headers["If-Match"] = e["etag"]
+    try:
+        session.send("MOVE", e["href"], None, headers)
+    except auth.HttpError as err:
+        if err.code in MOVE_REFUSED:
+            return None
+        raise
+    except auth.Conflict:
+        # 412 is also Overwrite: F meeting a file of the same name in the
+        # target calendar (RFC 4918 9.9.4), which no sync would clear.
+        try:
+            session.send("GET", dest)
+        except auth.HttpError:
+            raise auth.Conflict("the event was changed elsewhere; sync and try again")
+        raise EditError("%s already holds an event stored under this one's name, so it can't move there"
+                        % (target.get("name") or "that calendar"))
+    doc, etag = _read(session, dest)
+    return dest, doc.text(), etag
+
+
 # ---------------------------------------------------------------- delete
 
 def delete(a, session, e, series):

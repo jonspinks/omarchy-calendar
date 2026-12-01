@@ -31,8 +31,9 @@ the last (it defaults to one day, or one hour for a timed event).
 provider sends them the invitation or the cancellation.
 
 --calendar moves an event you organise to another calendar, after any other
-change. Within one Google account it keeps its guests' answers; otherwise it
-is copied and the original deleted, so guests get a new invitation and a
+change. Within one Google or CalDAV account it is the provider's own move,
+which keeps everything in it, guests' answers included; otherwise it is
+copied and the original deleted, so guests get a new invitation and a
 cancellation. A repeating event can't be moved.
 
 Secrets never touch disk here. Each account's refresh token (and, for Google,
