@@ -110,18 +110,21 @@ Item {
             id: day
             required property var modelData
             readonly property bool selected: modelData.key === mini.selectedKey
+            readonly property string mark: Model.dayMark(modelData.today, selected)
             readonly property int busy: Model.busyLevel(mini.byDay[modelData.key] || [])
+            objectName: "mini " + modelData.key
             width: mini.cell
             height: Math.round(mini.cell * 0.86)
 
             Rectangle {
+              objectName: "mark"
               anchors.centerIn: parent
               width: Math.min(parent.width, parent.height) - Style.space(2)
               height: width
               radius: width / 2
-              color: day.selected ? Color.accent
+              color: day.mark === "today" ? Color.accent
                    : dayMouse.containsMouse ? Style.hoverFillFor(mini.foreground, Color.accent) : "transparent"
-              border.width: day.modelData.today && !day.selected ? Style.spacing.hairline : 0
+              border.width: day.mark === "selected" ? Math.max(1, Style.space(1.5)) : 0
               border.color: Color.accent
             }
 
@@ -129,7 +132,7 @@ Item {
               anchors.centerIn: parent
               textFormat: Text.PlainText
               text: day.modelData.day
-              color: day.selected ? Color.background
+              color: day.mark === "today" ? Color.background
                    : !day.modelData.inMonth ? Qt.darker(mini.foreground, 2.2)
                    : day.modelData.weekend ? Qt.darker(mini.foreground, 1.4) : mini.foreground
               font.family: mini.fontFamily
@@ -139,7 +142,7 @@ Item {
 
             // A dot under busy days.
             Rectangle {
-              visible: day.busy > 0 && !day.selected && day.modelData.inMonth
+              visible: day.busy > 0 && day.mark !== "today" && day.modelData.inMonth
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.bottom: parent.bottom
               width: Style.space(3)

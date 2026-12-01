@@ -421,6 +421,9 @@ Item {
       days: layout.p ? Model.viewDays(layout.p.viewMode, layout.p.selectedKey, layout.p.weekStart, layout.p.daysCount) : []
       byDay: layout.p ? layout.p.eventIndex.byDay : ({})
       todayKey: layout.p ? layout.p.todayKey : ""
+      // The week's selected day is where New puts an event; a day view or
+      // the days view always starts on it, so a ring there says nothing.
+      selectedKey: layout.p && (layout.p.viewMode === "week" || layout.p.viewMode === "workweek") ? layout.p.selectedKey : ""
       use24h: layout.p ? layout.p.use24h : false
       foreground: layout.fg
       fontFamily: layout.fontName
