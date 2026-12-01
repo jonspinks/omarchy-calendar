@@ -154,6 +154,7 @@ class Server(caldav.Session):
         self.calls, self.version = [], 1
         self.etag_on_put = True   # a server that alters what it stores sends none
         self.race = False         # someone else writes between our GET and PUT
+        self.refuse_move = 0      # the status a server without MOVE answers it with
 
     def send(self, method, url, body=None, headers=None):
         headers = dict(headers or {})
@@ -175,6 +176,14 @@ class Server(caldav.Session):
         if method == "DELETE":
             del self.files[url]
             return 204, {}, b""
+        if method == "MOVE":
+            if self.refuse_move:
+                raise auth.HttpError("caldav.example.com", self.refuse_move)
+            dest = headers["Destination"]
+            if dest in self.files and headers.get("Overwrite") == "F":
+                raise auth.Conflict("the event was changed elsewhere; sync and try again")
+            self.files[dest] = self.files.pop(url)   # the file itself, byte for byte
+            return 201, {}, b""
         raise AssertionError(method)
 
     def _store(self, url, text):
@@ -465,6 +474,54 @@ class Respond(Case):
     def test_your_own_event_has_nothing_to_answer(self):
         with self.assertRaisesRegex(edit.EditError, "your own event"):
             edit.respond("F/work/single-1@example.com", "accept")
+
+
+# ------------------------------------------------------------------ move
+
+class Move(Case):
+    HOME_CAL = {"id": "home", "href": HOME + "home/", "name": "Home", "editable": True, "ctag": "h1"}
+
+    def setUp(self):
+        super().setUp()
+        st = self.state(whole=True)
+        st["calendars"]["home"] = dict(self.HOME_CAL, cursor="3:h1")
+        sync.write_private(self.state_path(), st)
+
+    def test_within_an_account_the_file_itself_moves(self):
+        before = self.server.text("single.ics")
+        uid = edit.move("F/work/single-1@example.com", "F/home")
+        self.assertEqual(uid, "F/home/single-1@example.com")
+        [(method, url, headers, body)] = self.server.writes()
+        self.assertEqual((method, url, body), ("MOVE", HOME + "work/single.ics", None))
+        self.assertEqual(headers, {"Destination": HOME + "home/single.ics", "Overwrite": "F", "If-Match": '"1"'})
+        # Alarms, zones, X- properties, guests and their answers: all as they were.
+        self.assertEqual(self.server.files[HOME + "home/single.ics"][0], before)
+        events = self.state()
+        self.assertNotIn("F/work/single-1@example.com", events)
+        self.assertEqual((events[uid]["calendar"], events[uid]["href"]), ("home", HOME + "home/single.ics"))
+        self.assertEqual(events[uid]["remind"], [15])
+        self.assertIn(uid, self.published())
+
+    def test_changed_elsewhere_moves_nothing(self):
+        self.server._store(HOME + "work/single.ics", self.server.text("single.ics"))
+        with self.assertRaises(auth.Conflict):
+            edit.move("F/work/single-1@example.com", "F/home")
+        self.assertNotIn(HOME + "home/single.ics", self.server.files)
+        self.assertIn("F/work/single-1@example.com", self.state())
+
+    def test_a_name_taken_in_the_other_calendar_says_so(self):
+        # Overwrite: F meets a file of that name: 412, which no sync would clear.
+        self.server._store(HOME + "home/single.ics", "BEGIN:VCALENDAR\nEND:VCALENDAR")
+        with self.assertRaisesRegex(edit.EditError, "already holds an event stored under this one's name"):
+            edit.move("F/work/single-1@example.com", "F/home")
+        self.assertIn(HOME + "work/single.ics", self.server.files)
+
+    def test_a_server_without_move_gets_a_copy_and_a_delete(self):
+        self.server.refuse_move = 405
+        uid = edit.move("F/work/single-1@example.com", "F/home")
+        self.assertEqual([c[0] for c in self.server.writes()], ["MOVE", "PUT", "DELETE"])
+        self.assertTrue(uid.startswith("F/home/") and uid.endswith("@omacal"))
+        self.assertNotIn(HOME + "work/single.ics", self.server.files)
 
 
 # ------------------------------------------------------------------ delete

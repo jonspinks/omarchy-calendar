@@ -875,8 +875,11 @@ function movable(ev) {
 }
 
 // What a move does to the guests, said before Save; "" when nothing to say.
-// Within one Google account it is Google's own move and they notice nothing;
-// anywhere else it is a copy and a delete, so they get a new invitation.
+// Within one Google account it is Google's own move, and within one CalDAV
+// account WebDAV MOVE: they notice nothing. A CalDAV server may refuse MOVE,
+// though, and then edit.move copies and deletes after all, so where there
+// are guests it says so. Anywhere else it is a copy and a delete, so they
+// get a new invitation.
 // calendars: [{ value: "<account>/<id>", provider }].
 function moveNote(ev, toRef, calendars) {
   if (!ev || !toRef || toRef === ev.account + "/" + ev.calendar) return ""
@@ -885,8 +888,10 @@ function moveNote(ev, toRef, calendars) {
   for (var i = 0; i < (calendars || []).length; i++) {
     if (String(calendars[i].value).split("/")[0] === ev.account) { provider = calendars[i].provider; break }
   }
-  if (provider === "google" && to === ev.account) return ""
   var others = (ev.guests || []).filter(function(g) { return !g.me && !g.organizer && !g.room })
+  if (provider === "google" && to === ev.account) return ""
+  if (provider === "caldav" && to === ev.account)
+    return others.length ? "If the server won't move it between calendars, guests get a new invitation and a cancellation instead." : ""
   if (!others.length) return "It is copied to the new calendar, and this one deleted."
   return "Guests get a new invitation, and a cancellation for this one."
 }
