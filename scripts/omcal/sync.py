@@ -209,6 +209,10 @@ def dedupe(events, calendars):
     the same event can arrive many times. The copy kept is the one that can be
     edited, then the one on a primary calendar; the rest are listed in alsoIn.
     The state files keep every copy: this only shapes what is displayed.
+
+    Two look-alikes in one calendar are two events (two "Focus" blocks at the
+    same time), never copies of one: each is kept, and takes at most one copy
+    from each other calendar.
     """
     cals = {(c["account"], c["id"]): c for c in calendars}
 
@@ -222,10 +226,21 @@ def dedupe(events, calendars):
     out = []
     for group in groups.values():
         group.sort(key=rank)
-        keep = dict(group[0])
-        keep["alsoIn"] = ["%s: %s" % (e["account"], cals.get((e["account"], e["calendar"]), {}).get("name", ""))
-                          for e in group[1:]]
-        out.append(keep)
+        # Each copy joins the first kept event with nothing yet from its calendar.
+        kept = []
+        for e in group:
+            where = (e["account"], e["calendar"])
+            home = next((k for k in kept if where not in k[1]), None)
+            if home is None:
+                kept.append((e, {where}, []))
+            else:
+                home[1].add(where)
+                home[2].append(e)
+        for first, _, copies in kept:
+            keep = dict(first)
+            keep["alsoIn"] = ["%s: %s" % (e["account"], cals.get((e["account"], e["calendar"]), {}).get("name", ""))
+                              for e in copies]
+            out.append(keep)
     return out
 
 

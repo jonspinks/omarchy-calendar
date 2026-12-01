@@ -121,6 +121,17 @@ class Dedupe(unittest.TestCase):
         self.assertEqual(out[0]["calendar"], "main")
         self.assertEqual(out[0]["alsoIn"], ["G: Mirror"])
 
+    def test_look_alikes_in_one_calendar_are_two_events(self):
+        # Two "Focus" blocks at the same time in Work, and Family's copy of one.
+        cals = [{"account": "R", "id": "work", "name": "Work", "primary": True},
+                {"account": "R", "id": "family", "name": "Family", "primary": False}]
+        ev = {"title": "Focus", "start": "2026-12-08T16:00:00Z", "end": "2026-12-08T17:00:00Z", "allDay": False,
+              "account": "R", "editable": True}
+        out = dedupe([dict(ev, calendar="work", uid="R/work/a"), dict(ev, calendar="work", uid="R/work/b"),
+                      dict(ev, calendar="family", uid="R/family/c")], cals)
+        self.assertEqual(sorted(e["uid"] for e in out), ["R/work/a", "R/work/b"])
+        self.assertEqual(sorted(len(e["alsoIn"]) for e in out), [0, 1])   # Family's copy is one of theirs
+
 
 class Files(unittest.TestCase):
     """What a reviewer asked for: nothing predictable is followed, truncated or waited on."""
