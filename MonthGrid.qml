@@ -34,7 +34,7 @@ Item {
   readonly property int fits: Math.max(0, Math.floor((rowHeight - Style.space(22)) / (chipHeight + Style.space(1))))
 
   function timeOf(ev) {
-    return Model.clockLabel(new Date(ev.start), month.use24h)
+    return Model.chipTime(ev, month.use24h)
   }
 
   Row {

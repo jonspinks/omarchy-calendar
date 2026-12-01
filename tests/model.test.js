@@ -9,7 +9,7 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
   " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotStart," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
-  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS }")()
+  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -423,6 +423,12 @@ eq(orderIndex.byDay["2026-12-04"].map(function(r) { return r.title }),
    "dayOrder: all-day longest first, then the tail of last night's event, then the day's own by start")
 eq(orderIndex.byDay["2026-12-05"].map(function(r) { return r.title }), ["Trip", "Conference"],
    "dayOrder: the trip keeps the top row the next day")
+
+// The month's chips: the start on the first day only.
+const chips = (day) => orderIndex.byDay[day].filter(r => !r.allDay).map(r => M.chipTime(r, true) + " " + r.title)
+eq(chips("2026-12-04"), ["until 01:00 Maintenance", "08:00 Early", "12:00 Lunch"], "chipTime: the tail of last night's event says until when")
+eq(chips("2026-12-05"), ["until 17:00 Conference"], "chipTime: a conference's last day")
+eq(M.chipTime(orderIndex.byDay["2026-12-03"].filter(r => r.title === "Maintenance")[0], false), "11pm", "chipTime: its first day, the start")
 
 if (failed) { console.log(failed + " failed"); process.exit(1) }
 console.log("all passed")
