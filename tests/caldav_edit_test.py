@@ -492,7 +492,26 @@ class NoScheduling(Case):
 
     def setUp(self):
         super().setUp()
-        self.set_state(scheduling=False)
+        # As the sync reads it from such a server (caldav.normalise).
+        events = {}
+        for href, (text, etag) in self.server.files.items():
+            for e in caldav.resource_events("F", CAL, text, etag, WINDOW, ME, href, scheduling=False):
+                events[e["uid"]] = e
+        self.set_state(scheduling=False, events=events)
+
+    def test_someone_elses_meeting_is_yours_to_change(self):
+        uid = "F/work/invite-1@google.com"
+        # Editable, while the organiser stays who it is.
+        self.assertEqual((self.state()[uid]["editable"], self.state()[uid]["organizer"]), (True, False))
+        edit.update(uid, title="Review (moved)", start="2026-10-03T17:00:00+00:00", end="2026-10-03T18:00:00+00:00")
+        [v] = self.vevents("invite.ics")
+        self.assertEqual((v.value("SUMMARY"), v.value("DTSTART")), ("Review (moved)", "20261003T170000Z"))
+        self.assertEqual(v.value("ORGANIZER"), "mailto:olive@example.com")   # the guest list is left as it was
+        e = self.published()[uid]
+        self.assertEqual((e["title"], e["editable"]), ("Review (moved)", True))
+        edit.delete(uid)
+        # Never a reply: at most the "don't reply" an invitation's delete always carries.
+        self.assertEqual(self.server.writes()[-1][2].get("Schedule-Reply", "F"), "F")
 
     def test_no_answers(self):
         with self.assertRaisesRegex(edit.EditError, "doesn't send replies"):

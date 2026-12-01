@@ -135,7 +135,10 @@ sends mail itself. Deleting someone else's invitation only takes it off
 your calendar; decline it to tell them. A server that doesn't schedule
 (Radicale, for one: Datebook asks each server once a day) only stores what
 it's given, so there Datebook offers no Accept or Decline and no adding or
-removing guests, and promises nobody an email: nobody would get one.
+removing guests, and promises nobody an email: nobody would get one. Every
+event on such a server can be changed wherever the calendar can be written,
+whoever organised it; an invitation still shows whether you said yes, maybe
+or no.
 
 An edit changes only what you changed: the event is read from the server,
 just those lines are rewritten, and everything else in it (alarms, time

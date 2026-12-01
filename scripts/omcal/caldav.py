@@ -355,13 +355,14 @@ def _stamp(iso):
     return iso.replace("-", "").replace(":", "")
 
 
-def fetch(account, session, cal, window, since=None, me=""):
+def fetch(account, session, cal, window, since=None, me="", scheduling=True):
     """Returns (events, removed_ids, cursor), like the other providers.
 
     since is the calendar's cursor from the last fetch. sync.py passes one
     only when it still matches the calendar's tag, so there is nothing new
     to read; otherwise (None) the whole window is fetched, and sync.py
-    replaces every event it had for this calendar.
+    replaces every event it had for this calendar. scheduling is whether the
+    server sends invitations and replies (see normalise).
     """
     if since:
         return [], [], since
@@ -372,7 +373,8 @@ def fetch(account, session, cal, window, since=None, me=""):
         if not data:
             continue
         try:
-            events.extend(resource_events(account, cal, data, _text(props, DAV, "getetag"), window, me, href))
+            events.extend(resource_events(account, cal, data, _text(props, DAV, "getetag"), window, me, href,
+                                          scheduling))
         except (ValueError, IndexError, KeyError) as e:
             # One unreadable event (a mangled date, say) is skipped, not
             # allowed to stop the calendar, or every other account, syncing.
@@ -380,7 +382,7 @@ def fetch(account, session, cal, window, since=None, me=""):
     return events, [], cursor(cal)
 
 
-def resource_events(account, cal, data, etag, window, me="", href=""):
+def resource_events(account, cal, data, etag, window, me="", href="", scheduling=True):
     """Every event in one calendar object resource that overlaps the window.
 
     href is the resource's own address, kept on each event for writing back.
@@ -418,7 +420,7 @@ def resource_events(account, cal, data, etag, window, me="", href=""):
         for s in starts:
             if _overlaps(s, s + span, lo, hi):
                 out.append(normalise(account, cal, v, s, s + span, etag, me,
-                                     occurrence=s if series else None, href=href))
+                                     occurrence=s if series else None, href=href, scheduling=scheduling))
     return out
 
 
@@ -467,7 +469,7 @@ def guests(v, me):
     return guest_fields(out), mine
 
 
-def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href=""):
+def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href="", scheduling=True):
     """One VEVENT, at one of its occurrences, in the model's shape.
 
     occurrence is set when the start came from expanding a rule here; an
@@ -475,6 +477,14 @@ def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href
     It can be changed from here when the calendar can be written and the
     event is yours: organised by you, or with nobody else on it. Someone
     else's invitation is answered, not edited.
+
+    On a server that doesn't schedule (scheduling False) there is nobody to
+    answer and no organiser's copy to defer to: each event is only the one
+    in your calendar, often imported from elsewhere, with an ORGANIZER that
+    is one of your old addresses or someone else's. Every event there is
+    editable wherever the calendar can be written, whoever organised it; the
+    organiser and your answer stay as written, so a declined one still reads
+    as declined.
     """
     me = (me or "").lower()
     uid = v.value("UID")
@@ -512,7 +522,7 @@ def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href
         "busy": v.value("TRANSP").upper() != "TRANSPARENT",
         "recurring": rid_key is not None or bool(v.value("RRULE")),
         "seriesId": uid if rid_key is not None or v.value("RRULE") else None,
-        "editable": bool(cal.get("editable")) and organizer,
+        "editable": bool(cal.get("editable")) and (organizer or not scheduling),
         "webLink": "",
         "etag": etag,
         "href": href,
