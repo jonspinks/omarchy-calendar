@@ -205,7 +205,12 @@ eq(M.viewDays("days", "2026-10-30", 1, 3), ["2026-10-30", "2026-10-31", "2026-11
 eq(M.viewDays("days", "2026-10-25", 1).length, 4, "days: four when unset")
 eq([M.daysCount("2"), M.daysCount(9), M.daysCount(1), M.daysCount("x"), M.daysCount(undefined)], [2, 7, 2, 4, 4], "days: 2 to 7, else 4")
 eq([M.stepAnchor("days", "2026-10-25", 1, 4), M.stepAnchor("days", "2026-10-25", -1, 3)], ["2026-10-29", "2026-10-22"], "days: steps by the days shown")
-eq(M.rangeTitle("days", "2026-10-25", 1, 4), "25 Oct – 28 Oct", "days: title")
+eq(M.rangeTitle("days", "2026-10-25", 1, 4), "25 Oct – 28 Oct 2026", "days: title")
+eq(M.rangeTitle("days", "2026-12-30", 1, 4), "30 Dec 2026 – 2 Jan 2027", "days: title over New Year")
+eq([M.rangeTitle("week", "2026-12-01", 0), M.rangeTitle("week", "2026-12-30", 1), M.rangeTitle("workweek", "2026-12-30", 1),
+    M.rangeTitle("day", "2026-12-01", 1)],
+   ["Week 49 · 29 Nov – 5 Dec 2026", "Week 53 · 28 Dec 2026 – 3 Jan 2027", "Week 53 · 28 Dec 2026 – 1 Jan 2027", "Tuesday 1 Dec 2026"],
+   "rangeTitle: every view names its year, both when it spans two")
 eq(M.VIEWS.slice(0, 5), ["day", "week", "workweek", "month", "year"], "days: keys 1 to 5 keep their views")
 eq(M.VIEWS[5], "days", "days: key 6")
 // CalDAV is two-way: its events are editable where the event and calendar
