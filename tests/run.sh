@@ -11,6 +11,8 @@ trap 'rm -rf "$scratch"' EXIT
 export XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" XDG_RUNTIME_DIR="$scratch/run"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 TZ=America/Toronto node tests/model.test.js
+# The days the clocks change, in a US zone.
+TZ=America/Denver node tests/dst.test.js
 node tests/typing.test.js
 # Real key events on read-only native fields, as the editor wires them.
 qmltest=/usr/lib/qt6/bin/qmltestrunner
