@@ -376,10 +376,11 @@ function eventDays(e, use24h, win) {
 // event carrying its colour and calendar name, each day's list in order.
 function indexEvents(data, use24h) {
   var calendars = {}, accounts = []
-  var accountIndex = {}
+  var accountIndex = {}, scheduling = {}
   var list = (data && data.accounts) || []
   for (var i = 0; i < list.length; i++) {
     accountIndex[list[i].name] = i
+    scheduling[list[i].name] = list[i].scheduling !== false
     accounts.push(list[i])
   }
   var cals = (data && data.calendars) || []
@@ -424,6 +425,9 @@ function indexEvents(data, use24h) {
         // Taking an event off a calendar needs only the calendar to be
         // writable, not the event to be yours (an invitation can go too).
         calendarEditable: !!cinfo.editable,
+        // Whether the account's server sends invitations and replies (a
+        // CalDAV server may not): without it there is nobody to answer.
+        scheduling: scheduling[e.account] !== false,
         busy: e.busy !== false,
         guests: e.guests || [], guestTotal: e.guestTotal || 0, guestsHidden: !!e.guestsHidden
       })
@@ -876,19 +880,26 @@ function movable(ev) {
 
 // What a move does to the guests, said before Save; "" when nothing to say.
 // Within one Google account it is Google's own move and they notice nothing;
-// anywhere else it is a copy and a delete, so they get a new invitation.
-// calendars: [{ value: "<account>/<id>", provider }].
+// anywhere else it is a copy and a delete. The copy invites them where its
+// account's server sends invitations (and goes without them where it
+// doesn't), and the delete cancels where the old account's server does.
+// calendars: [{ value: "<account>/<id>", provider, scheduling }].
 function moveNote(ev, toRef, calendars) {
   if (!ev || !toRef || toRef === ev.account + "/" + ev.calendar) return ""
   var to = String(toRef).split("/")[0]
-  var provider = ""
+  var provider = "", invites = true
   for (var i = 0; i < (calendars || []).length; i++) {
-    if (String(calendars[i].value).split("/")[0] === ev.account) { provider = calendars[i].provider; break }
+    if (!provider && String(calendars[i].value).split("/")[0] === ev.account) provider = calendars[i].provider
+    if (calendars[i].value === toRef) invites = calendars[i].scheduling !== false
   }
   if (provider === "google" && to === ev.account) return ""
   var others = (ev.guests || []).filter(function(g) { return !g.me && !g.organizer && !g.room })
+  var cancels = ev.scheduling !== false
   if (!others.length) return "It is copied to the new calendar, and this one deleted."
-  return "Guests get a new invitation, and a cancellation for this one."
+  if (invites && cancels) return "Guests get a new invitation, and a cancellation for this one."
+  if (invites) return "It is copied to the new calendar, and guests get an invitation to it."
+  if (cancels) return "The copy goes without its guests, and they get a cancellation for this one."
+  return "It is copied to the new calendar without its guests, and this one deleted."
 }
 
 // ---- Dragging in the hour grid. A block moves by whole days across columns

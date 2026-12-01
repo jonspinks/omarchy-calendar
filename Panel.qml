@@ -278,12 +278,16 @@ Panel {
     var out = []
     var cals = (root.eventData && root.eventData.calendars) || []
     var accounts = (root.eventData && root.eventData.accounts) || []
-    var provider = {}
-    for (var n = 0; n < accounts.length; n++) provider[accounts[n].name] = accounts[n].provider
+    var provider = {}, scheduling = {}
+    for (var n = 0; n < accounts.length; n++) {
+      provider[accounts[n].name] = accounts[n].provider
+      scheduling[accounts[n].name] = accounts[n].scheduling !== false
+    }
     for (var i = 0; i < cals.length; i++) {
       var c = cals[i]
       if (c.shown && c.editable) out.push({ value: c.account + "/" + c.id, label: c.account + ": " + (c.name || c.id),
-                                             primary: c.primary, provider: provider[c.account] || "" })
+                                             primary: c.primary, provider: provider[c.account] || "",
+                                             scheduling: scheduling[c.account] !== false })
     }
     return out
   }
@@ -1595,9 +1599,12 @@ Panel {
                     }
 
                     // An invitation not yet answered for sure: answer it here.
-                    // A recurring one is answered for the whole series.
+                    // A recurring one is answered for the whole series. Not on a
+                    // calendar you can only read, nor where the server would
+                    // never tell the organiser.
                     Row {
-                      visible: !eventRow.modelData.organizer
+                      visible: !eventRow.modelData.organizer && eventRow.modelData.calendarEditable
+                               && eventRow.modelData.scheduling !== false
                                && (eventRow.modelData.response === "needsAction" || eventRow.modelData.response === "tentative")
                       topPadding: Style.space(3)
                       bottomPadding: Style.space(2)

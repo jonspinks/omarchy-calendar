@@ -119,7 +119,7 @@ class Session:
         req.add_unredirected_header("Authorization", "Basic " + cred)
         try:
             with _OPENER.open(req, timeout=30) as r:
-                return r.status, {k.lower(): v for k, v in r.headers.items()}, files.read_reply(r)
+                return r.status, _headers(r.headers), files.read_reply(r)
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 e.close()
@@ -128,6 +128,16 @@ class Session:
                 e.close()
                 raise auth.Conflict("the event was changed elsewhere; sync and try again")
             raise auth.HttpError(host, e.code, auth.error_text(e))
+
+
+def _headers(message):
+    """{lower-case name: value}, a header sent more than once joined with ", "
+    (a server may send its DAV features over several DAV lines)."""
+    out = {}
+    for k, v in message.items():
+        k = k.lower()
+        out[k] = out[k] + ", " + v if k in out else v
+    return out
 
 
 def login(a):
@@ -216,6 +226,35 @@ def home(session):
             break
         url = urllib.parse.urljoin(url, principal)
     return session.url
+
+
+# ------------------------------------------------------------ scheduling
+
+# Services that schedule on their side (RFC 6638 implicit scheduling) whatever
+# their DAV header says: what Datebook has always assumed of them.
+SCHEDULING_SERVICES = (".fastmail.com", ".icloud.com")
+
+
+def schedules(session, unknown=True):
+    """Whether the server sends invitations, updates, cancellations and replies.
+
+    A server that does (Fastmail, iCloud, Nextcloud...) lists
+    "calendar-auto-schedule" in the DAV header of its OPTIONS reply (RFC 6638
+    section 2). One that doesn't (Radicale) only stores what it's given:
+    nobody hears about an event's guests, an answer or a deletion. A server
+    that won't answer OPTIONS gets `unknown` (the last answer, or yes).
+    """
+    host = (urllib.parse.urlsplit(session.url).hostname or "").lower()
+    if any(host == d[1:] or host.endswith(d) for d in SCHEDULING_SERVICES):
+        return True
+    try:
+        _, headers, _ = session.send("OPTIONS", session.url)
+    except auth.HttpError:
+        return unknown
+    # No DAV header at all is a proxy in the way, not a CalDAV server's answer.
+    if not headers.get("dav"):
+        return unknown
+    return "calendar-auto-schedule" in {x.strip().lower() for x in headers.get("dav", "").split(",")}
 
 
 # -------------------------------------------------------------- calendars

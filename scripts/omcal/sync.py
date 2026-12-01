@@ -54,12 +54,6 @@ def sync_account(a, full, log):
     st = read_json(path, {"calendars": {}, "events": {}})
     day, window = window_now()
     moved = st.get("windowDay") != day
-    # Who the account is decides which events are yours (CalDAV and Graph
-    # read "organizer" and "your answer" against its address), so a change
-    # to it refetches everything at once, not at the next day's refresh.
-    me = identity(a)
-    if st.get("identity") != me:
-        full = True
     now = time.time()
     status, error = "ok", ""
     try:
@@ -76,6 +70,17 @@ def sync_account(a, full, log):
             # so a shown-again calendar starts with a full fetch.
             hidden = auth.hidden_calendars().get(a["name"], set())
             listed = prov.calendars(tok)
+            if prov is caldav and (full or moved or "scheduling" not in st):
+                # Asked once a day: whether the server sends the mail
+                # (invitations, replies) the editor offers.
+                st["scheduling"] = caldav.schedules(tok, st.get("scheduling", True))
+            # Who the account is decides which events are yours (CalDAV and
+            # Graph read "organizer" and "your answer" against its address,
+            # and whether its server schedules), so a change refetches
+            # everything at once, not at the next day's refresh.
+            me = identity(a, st)
+            if st.get("identity") != me:
+                full = True
             st["known"] = [dict(c, shown=c["id"] not in hidden) for c in listed]
             cals = [c for c in listed if c["id"] not in hidden]
             keep = {c["id"] for c in cals}
@@ -124,9 +129,10 @@ def sync_account(a, full, log):
     return st
 
 
-def identity(a):
-    """What the account's events were read as: its own address."""
-    return {"email": (a.get("email") or "").lower()}
+def identity(a, st):
+    """What the account's events were read as: its own address, and whether
+    its server schedules (see caldav.schedules)."""
+    return {"email": (a.get("email") or "").lower(), "scheduling": st.get("scheduling", True)}
 
 
 def with_notes(fresh, stored):
@@ -152,9 +158,12 @@ def publish(accounts, states):
            "window": window_now()[1], "accounts": [], "calendars": [], "events": []}
     for a in accounts:
         st = states[a["name"]]
+        # scheduling: whether the provider sends invitations and replies;
+        # always for Google and Microsoft, and for CalDAV what the server says.
         out["accounts"].append({"name": a["name"], "provider": a["provider"], "email": a.get("email", ""),
                                 "status": st.get("status", "ok"), "error": st.get("error", ""),
-                                "lastSync": st.get("lastSync"), "signin": auth.signin_command(a)})
+                                "lastSync": st.get("lastSync"), "signin": auth.signin_command(a),
+                                "scheduling": st.get("scheduling", True) is not False})
         # Every calendar the account has, shown or not, so the widget can offer
         # the same choice as calendar-ctl hide/show.
         for c in st.get("known", []):
