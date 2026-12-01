@@ -450,7 +450,7 @@ function dayTitle(key, todayKey) {
   if (key === addDays(todayKey, 1)) return "Tomorrow"
   if (key === addDays(todayKey, -1)) return "Yesterday"
   var p = key.split("-")
-  return Qt.formatDate(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])), "dddd d MMMM")
+  return Qt.formatDate(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])), monthFirst() ? "dddd, MMMM d" : "dddd d MMMM")
 }
 
 
@@ -519,25 +519,52 @@ var MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July
 var WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 var WEEKDAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
+// The order dates are written in. The words stay English, as everywhere in
+// the interface, but where the system locale writes the month first (en_US's
+// short date is "M/d/yy") so do these: "Nov 29" and "Fri, Oct 2, 2026"
+// rather than "29 Nov" and "Fri 2 Oct 2026". Read once per copy of this
+// file; under node there is no Qt, so the tests get the day first unless
+// they set dateOrder.monthFirst themselves.
+var dateOrder = { monthFirst: null }
+
+function monthFirst() {
+  if (dateOrder.monthFirst === null) {
+    var f = ""
+    try {
+      if (typeof Qt !== "undefined" && Qt.locale) f = String(Qt.locale().dateFormat(1))   // 1: Locale.ShortFormat
+    } catch (e) {}
+    dateOrder.monthFirst = /^[^dMy]*M/.test(f)
+  }
+  return dateOrder.monthFirst
+}
+
+// " 2026", or ", 2026" after a month-first date ("Nov 29, 2026").
+function yearSuffix(year) {
+  return (monthFirst() ? ", " : " ") + year
+}
+
 function shortDay(key) {
   var d = keyToDate(key)
-  return d.getDate() + " " + MONTHS_SHORT[d.getMonth()]
+  return monthFirst() ? MONTHS_SHORT[d.getMonth()] + " " + d.getDate() : d.getDate() + " " + MONTHS_SHORT[d.getMonth()]
 }
 
 // The event editor's date button. English, like the rest of the interface:
-// "Fri 2 Oct 2026" on the field, "Friday, 2 October 2026" in the popup.
+// "Fri 2 Oct 2026" on the field, "Friday, 2 October 2026" in the popup, or
+// "Fri, Oct 2, 2026" and "Friday, October 2, 2026" with the month first.
 function formatDayField(key) {
   var norm = parseDateText(key)
   if (!norm) return ""
   var d = keyToDate(norm)
-  return WEEKDAYS_SHORT[d.getDay()] + " " + d.getDate() + " " + MONTHS_SHORT[d.getMonth()] + " " + d.getFullYear()
+  if (monthFirst()) return WEEKDAYS_SHORT[d.getDay()] + ", " + shortDay(norm) + yearSuffix(d.getFullYear())
+  return WEEKDAYS_SHORT[d.getDay()] + " " + shortDay(norm) + yearSuffix(d.getFullYear())
 }
 
 function formatDayLong(key) {
   var norm = parseDateText(key)
   if (!norm) return ""
   var d = keyToDate(norm)
-  return WEEKDAYS_LONG[d.getDay()] + ", " + d.getDate() + " " + MONTHS_LONG[d.getMonth()] + " " + d.getFullYear()
+  var day = monthFirst() ? MONTHS_LONG[d.getMonth()] + " " + d.getDate() : d.getDate() + " " + MONTHS_LONG[d.getMonth()]
+  return WEEKDAYS_LONG[d.getDay()] + ", " + day + yearSuffix(d.getFullYear())
 }
 
 function rangeTitle(view, anchorKey, weekStart, count) {
@@ -548,7 +575,7 @@ function rangeTitle(view, anchorKey, weekStart, count) {
   }
   if (view === "day") {
     var names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-    return names[d.getDay()] + " " + shortDay(anchorKey) + " " + d.getFullYear()
+    return names[d.getDay()] + (monthFirst() ? ", " : " ") + shortDay(anchorKey) + yearSuffix(d.getFullYear())
   }
   if (view === "week" || view === "workweek") {
     var days = viewDays(view, anchorKey, weekStart)
