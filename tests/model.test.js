@@ -9,7 +9,7 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
   " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotStart," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
-  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS }")()
+  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS, dayLayout }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -442,6 +442,22 @@ eq(total, 20000, "indexEvents: rows stop at the budget, however many long events
 eq(Date.now() - t0 < 3000, true, "bounded indexing stays quick (" + (Date.now() - t0) + " ms)")
 eq(M.indexWindow({ window: ["2026-10-13T00:00:00Z", "2027-03-17T00:00:00Z"] }), { from: "2026-10-11", to: "2027-03-17" }, "indexWindow: the sync window in local days, a day wider")
 eq(M.indexWindow({ window: ["2000-01-01T00:00:00Z", "9999-01-01T00:00:00Z"] }, new Date(2026, 10, 17)).from, "2026-09-18", "indexWindow: a window too wide is not trusted")
+
+// Overlaps: columns widen into the free ones to their right, and a block's
+// room is how far down it can be drawn before it meets the next.
+const lay = (evs) => M.dayLayout(evs.map(([t, a, b]) => ({ event: t, title: t, start: new Date(2026, 11, 1, Math.floor(a), a % 1 * 60).toISOString(),
+                                                         end: new Date(2026, 11, 1, Math.floor(b), b % 1 * 60).toISOString() })), "2026-12-01")
+  .map(b => [b.event.title, b.column, b.span, b.columns, b.room])
+eq(lay([["Deep work", 9, 12], ["Standup", 9, 9.5], ["Review", 9.25, 10.25], ["1:1", 10, 10.5], ["Lunch", 11.5, 12.5]]), [
+  ["Deep work", 0, 1, 3, 1440 - 540],
+  ["Standup", 1, 1, 3, 60],
+  ["Review", 2, 1, 3, 135],
+  ["1:1", 1, 1, 3, 90],
+  ["Lunch", 1, 2, 3, 1440 - 690]], "dayLayout: lunch widens into the column Review left free")
+eq(lay([["A", 16, 16.25], ["B", 16.25, 16.5], ["C", 16.5, 16.75]]).map(r => [r[0], r[2], r[3], r[4]]),
+   [["A", 1, 1, 15], ["B", 1, 1, 15], ["C", 1, 1, 1440 - 990]], "dayLayout: back to back, each may only grow to the next")
+eq(lay([["Wide", 9, 10], ["Narrow", 9, 9.5], ["After", 9.5, 10]]).map(r => [r[0], r[1], r[2]]),
+   [["Wide", 0, 1], ["Narrow", 1, 1], ["After", 1, 1]], "dayLayout: no widening into a column in use")
 
 if (failed) { console.log(failed + " failed"); process.exit(1) }
 console.log("all passed")
