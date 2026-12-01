@@ -267,19 +267,20 @@ def delete(uid, series=False):
         sync.republish()
 
 
-def _resource(a, cid, href, stored):
+def _resource(a, cid, href, stored, was=None):
     """Put a CalDAV resource, as the server now holds it, into the local copy.
 
     Every event that came from it is replaced by what it holds now (stored is
     its (text, etag)), expanded here over the sync's window; None means it's
-    gone. The next sync reads the server's own expansion anyway.
+    gone. was is the (calendar id, href) it had before a move, whose events
+    go too. The next sync reads the server's own expansion anyway.
     """
     from . import caldav
     with sync.locked():
         path = os.path.join(sync.CACHE, "state-%s.json" % a["name"])
         st = sync.read_json(path, {"events": {}})
-        events = {u: x for u, x in st.get("events", {}).items()
-                  if not (x.get("calendar") == cid and x.get("href") == href)}
+        gone = {(cid, href), was}
+        events = {u: x for u, x in st.get("events", {}).items() if (x.get("calendar"), x.get("href")) not in gone}
         cal = (st.get("calendars") or {}).get(cid)
         if stored and cal:
             window = st.get("window") or sync.window_now()[1]
@@ -369,12 +370,14 @@ def update(uid, title=None, start=None, end=None, all_day=None, location=None, s
 def move(uid, ref):
     """Move an event you organise to another calendar. Returns its new uid.
 
-    Within one Google account it is Google's own move: the event keeps its id,
-    its guests and their answers. Everywhere else (Microsoft has no move, and
-    accounts can't hand events to each other) it is copied into the new
-    calendar and then deleted from the old one: guests get a new invitation
-    and a cancellation, and the notes go across as plain text. A repeating
-    event stays where it is, since a series can't be copied faithfully.
+    Within one Google account it is Google's own move, and within one CalDAV
+    account WebDAV MOVE: the event keeps its id, its guests and their
+    answers, and everything else in it (alarms, time zones...). Everywhere
+    else (Microsoft has no move, accounts can't hand events to each other,
+    and a CalDAV server may refuse MOVE) it is copied into the new calendar
+    and then deleted from the old one: guests get a new invitation and a
+    cancellation, and the notes go across as plain text. A repeating event
+    stays where it is, since a series can't be copied faithfully.
     """
     a, path, st, e, eid = locate(uid)
     ta, tcal = calendar_of(ref)
@@ -397,6 +400,13 @@ def move(uid, ref):
             sync.write_private(path, st)
             sync.republish()
         return new["uid"]
+    if a["provider"] == "caldav" and ta["name"] == a["name"]:
+        from . import davedit
+        moved = davedit.move(a, token(a), e, tcal)
+        if moved:
+            href, text, etag = moved
+            _resource(a, tcal["id"], href, (text, etag), was=(e["calendar"], e["href"]))
+            return "%s/%s/%s" % (a["name"], tcal["id"], eid)
     guests = e.get("guests") or []
     if e.get("guestsHidden") or (e.get("guestTotal") or 0) > len(guests):
         raise EditError("this event's guest list isn't all here, so it can't be copied to another calendar")

@@ -377,6 +377,16 @@ eq(M.moveNote(mine, "P/primary", cals), "Guests get a new invitation, and a canc
 const gev = Object.assign({}, mine, { uid: "P/primary/1", account: "P", calendar: "primary" })
 eq(M.moveNote(gev, "P/family", cals), "", "moveNote: Google's own move within an account")
 eq(M.moveNote(Object.assign({}, mine, { guests: [] }), "P/primary", cals), "It is copied to the new calendar, and this one deleted.", "moveNote: no guests")
+// Within one CalDAV account it is the server's own MOVE: nobody notices.
+const davCals = cals.concat([{ value: "R/main", provider: "caldav" }, { value: "R/other", provider: "caldav" }])
+const davEv = Object.assign({}, mine, { uid: "R/main/1", account: "R", calendar: "main" })
+eq(M.moveNote(Object.assign({}, davEv, { guests: [] }), "R/other", davCals), "", "moveNote: WebDAV MOVE within an account")
+// A server may refuse MOVE, and the copy and delete would email the guests.
+eq(M.moveNote(davEv, "R/other", davCals),
+   "If the server won't move it between calendars, guests get a new invitation and a cancellation instead.",
+   "moveNote: within a CalDAV account, the fallback said where there are guests")
+eq(M.moveNote(davEv, "P/primary", davCals), "Guests get a new invitation, and a cancellation for this one.",
+   "moveNote: out of a CalDAV account is still a copy")
 
 // Bounded day indexing (marketplace review #14402): one event can claim any span.
 const bw = { from: "2026-10-12", to: "2027-03-18" }
