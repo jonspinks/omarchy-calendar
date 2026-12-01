@@ -54,6 +54,12 @@ def sync_account(a, full, log):
     st = read_json(path, {"calendars": {}, "events": {}})
     day, window = window_now()
     moved = st.get("windowDay") != day
+    # Who the account is decides which events are yours (CalDAV and Graph
+    # read "organizer" and "your answer" against its address), so a change
+    # to it refetches everything at once, not at the next day's refresh.
+    me = identity(a)
+    if st.get("identity") != me:
+        full = True
     now = time.time()
     status, error = "ok", ""
     try:
@@ -105,6 +111,7 @@ def sync_account(a, full, log):
                 log("  %s / %s: %s, %d changed, %d removed" % (a["name"], cal["name"] or cal["id"],
                     "full" if whole else "delta", len(events), len(removed)))
             st["windowDay"], st["window"] = day, window
+            st["identity"] = me
             st["lastSync"] = now
     except auth.AuthError as e:
         status, error = "signin", str(e)
@@ -115,6 +122,11 @@ def sync_account(a, full, log):
     st["status"], st["error"] = status, error
     write_private(path, st)
     return st
+
+
+def identity(a):
+    """What the account's events were read as: its own address."""
+    return {"email": (a.get("email") or "").lower()}
 
 
 def with_notes(fresh, stored):
