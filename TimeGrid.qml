@@ -191,11 +191,15 @@ Item {
           model: allDayCol.items.slice(0, allDayCol.items.length > 3 ? 2 : 3)
 
           Rectangle {
+            id: allDayChip
             required property var modelData
+            objectName: "allday " + allDayCol.modelData + " " + modelData.uid
             width: allDayCol.width - Style.space(3)
             height: Style.space(18)
             radius: Style.cornerRadius
-            color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b, 0.28)
+            // Brighter under the pointer, as a block in the hours is.
+            color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b,
+                           allDayMouse.containsMouse ? 0.45 : 0.28)
             opacity: modelData.declined ? 0.5 : 1
 
             Text {
@@ -212,7 +216,9 @@ Item {
             }
 
             MouseArea {
+              id: allDayMouse
               anchors.fill: parent
+              hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: grid.openEvent(parent.modelData)
             }

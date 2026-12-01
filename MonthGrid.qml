@@ -184,17 +184,29 @@ Item {
               }
             }
 
-            Text {
+            // Opens the day; lit under the pointer like the chips above it.
+            Rectangle {
+              objectName: "more " + cell.modelData.key
               visible: cell.overflow
-              leftPadding: Style.space(4)
-              textFormat: Text.PlainText
-              text: "+" + (cell.events.length - cell.shown) + " more"
-              color: Qt.darker(month.foreground, 1.5)
-              font.family: month.fontFamily
-              font.pixelSize: Style.font.caption
+              width: parent.width
+              height: month.chipHeight
+              radius: Style.cornerRadius
+              color: moreMouse.containsMouse ? Style.hoverFillFor(month.foreground, Color.accent) : "transparent"
+
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: Style.space(4)
+                textFormat: Text.PlainText
+                text: "+" + (cell.events.length - cell.shown) + " more"
+                color: moreMouse.containsMouse ? month.foreground : Qt.darker(month.foreground, 1.5)
+                font.family: month.fontFamily
+                font.pixelSize: Style.font.caption
+              }
 
               MouseArea {
+                id: moreMouse
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: month.openDay(cell.modelData.key)
               }
