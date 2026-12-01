@@ -480,5 +480,25 @@ eq(Date.now() - t0 < 3000, true, "bounded indexing stays quick (" + (Date.now() 
 eq(M.indexWindow({ window: ["2026-10-13T00:00:00Z", "2027-03-17T00:00:00Z"] }), { from: "2026-10-11", to: "2027-03-17" }, "indexWindow: the sync window in local days, a day wider")
 eq(M.indexWindow({ window: ["2000-01-01T00:00:00Z", "9999-01-01T00:00:00Z"] }, new Date(2026, 10, 17)).from, "2026-09-18", "indexWindow: a window too wide is not trusted")
 
+// A day's order: the longest all-day event first, on every one of its days.
+const orderIndex = M.indexEvents({
+  accounts: [{ name: "a" }], calendars: [{ account: "a", id: "c", name: "C" }],
+  events: [
+    { title: "Pay rent", allDay: true, start: "2026-12-04", end: "2026-12-05" },
+    { title: "Lunch", allDay: false, start: "2026-12-04T17:00:00Z", end: "2026-12-04T18:00:00Z" },
+    { title: "Mom's birthday", allDay: true, start: "2026-12-04", end: "2026-12-05" },
+    { title: "Maintenance", allDay: false, start: "2026-12-04T04:00:00Z", end: "2026-12-04T06:00:00Z" },
+    { title: "Trip", allDay: true, start: "2026-12-04", end: "2026-12-08" },
+    { title: "Early", allDay: false, start: "2026-12-04T13:00:00Z", end: "2026-12-04T14:00:00Z" },
+    { title: "Recycling", allDay: true, start: "2026-12-04", end: "2026-12-05" },
+    { title: "Conference", allDay: false, start: "2026-12-02T14:00:00Z", end: "2026-12-05T22:00:00Z" }
+  ].map(function(e, i) { return Object.assign({ uid: "a/c/" + i, account: "a", calendar: "c", status: "confirmed" }, e) })
+}, true)
+eq(orderIndex.byDay["2026-12-04"].map(function(r) { return r.title }),
+   ["Trip", "Conference", "Mom's birthday", "Pay rent", "Recycling", "Maintenance", "Early", "Lunch"],
+   "dayOrder: all-day longest first, then the tail of last night's event, then the day's own by start")
+eq(orderIndex.byDay["2026-12-05"].map(function(r) { return r.title }), ["Trip", "Conference"],
+   "dayOrder: the trip keeps the top row the next day")
+
 if (failed) { console.log(failed + " failed"); process.exit(1) }
 console.log("all passed")
