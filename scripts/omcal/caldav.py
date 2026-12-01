@@ -14,7 +14,11 @@ at all. One that has moved is fetched whole: a few months of one calendar is
 a single small request, and it can't drift.
 
 A server that ignores the expand request sends each series as its rule, and
-ical.occurrences() expands it here instead.
+ical.occurrences() expands it here instead. One that fails the request
+(Radicale 3.9 answers 400 or 500 for the whole calendar when it can't expand
+one event in it: a floating-time series, a TZID it doesn't know, one
+occurrence of someone else's series) is asked again without it, and the
+calendar is expanded here the same way.
 
 XML is read by namespace, never by prefix: servers pick their own prefixes
 (Fastmail's replies don't use "d:").
@@ -311,6 +315,11 @@ QUERY = """<?xml version="1.0" encoding="utf-8"?>
 </c:calendar-query>"""
 
 
+# The same query without <c:expand>: each resource as it is stored.
+UNEXPANDED = QUERY.replace('<c:calendar-data><c:expand start="%(start)s" end="%(end)s"/></c:calendar-data>',
+                           "<c:calendar-data/>")
+
+
 def _stamp(iso):
     """ "2026-08-24T00:00:00Z" as CalDAV writes it: "20260824T000000Z"."""
     return iso.replace("-", "").replace(":", "")
@@ -326,9 +335,19 @@ def fetch(account, session, cal, window, since=None, me=""):
     """
     if since:
         return [], [], since
-    body = QUERY % {"start": _stamp(window[0]), "end": _stamp(window[1])}
+    stamps = {"start": _stamp(window[0]), "end": _stamp(window[1])}
+    try:
+        found = dav(session, "REPORT", cal["href"], QUERY % stamps, 1)
+    except auth.HttpError as e:
+        if not expand_failed(e):
+            raise
+        # One event the server can't expand fails the whole calendar: read
+        # it as stored, and expand it here (resource_events) instead.
+        ical.warn("%s couldn't expand %s (HTTP %s); expanding it here" % (
+            urllib.parse.urlsplit(cal["href"]).netloc, cal.get("name") or cal["id"], e.code))
+        found = dav(session, "REPORT", cal["href"], UNEXPANDED % stamps, 1)
     events = []
-    for href, props in dav(session, "REPORT", cal["href"], body, 1):
+    for href, props in found:
         data = _text(props, CAL, "calendar-data")
         if not data:
             continue
@@ -339,6 +358,26 @@ def fetch(account, session, cal, window, since=None, me=""):
             # allowed to stop the calendar, or every other account, syncing.
             ical.warn("skipped %s: %s" % (href, e))
     return events, [], cursor(cal)
+
+
+def expand_failed(e):
+    """Whether an error from an expanding REPORT is worth asking again without it.
+
+    400, 500 or 501: what Radicale answers when expanding one event goes
+    wrong, and what a server that can't expand at all might. Never a sign-in
+    problem, a missing calendar or a foreign host, and never 502 to 504: a
+    server that is down or overloaded shouldn't be asked for more.
+    """
+    return e.code in (400, 500, 501)
+
+
+def short_reason(e):
+    """Why a calendar couldn't be read, in a few words, for the account line."""
+    if e.code == 207:
+        return "its reply couldn't be read"
+    if not e.code:
+        return str(e)
+    return "the server answered HTTP %d" % e.code
 
 
 def resource_events(account, cal, data, etag, window, me="", href=""):

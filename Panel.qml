@@ -1676,7 +1676,8 @@ Panel {
                   textFormat: Text.PlainText
                   text: modelData.name + ": " + (modelData.status === "signin"
                     ? "sign-in needed (calendar-ctl " + (modelData.signin || "add-… " + modelData.name) + ")"
-                    : modelData.status === "offline" ? "offline, showing the last copy" : "couldn't sync")
+                    : modelData.status === "offline" ? "offline, showing the last copy"
+                    : "couldn't sync" + (modelData.error ? " (" + modelData.error + ")" : ""))
                   color: Color.urgent
                   font.family: root.contentFontFamily
                   font.pixelSize: Style.font.bodySmall

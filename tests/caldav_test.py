@@ -368,7 +368,7 @@ class Syncing(unittest.TestCase):
         self.assertEqual(out["accounts"][0]["provider"], "caldav")
         self.assertEqual(out["accounts"][0]["status"], "ok")
         self.assertEqual(out["calendars"][0], {"account": "F", "id": "work", "name": "Work", "color": "#00aa00",
-                                               "primary": True, "editable": False, "shown": True})
+                                               "primary": True, "editable": False, "shown": True, "error": ""})
         [e] = out["events"]
         self.assertEqual((e["uid"], e["etag"], e["alsoIn"]), ("F/work/meet-1@example.com", '"e9"', []))
         self.assertEqual(e["href"], "https://caldav.example.com/dav/work/x.ics")
@@ -401,6 +401,112 @@ class Syncing(unittest.TestCase):
 
     def test_signed_out(self):
         with mock.patch.object(caldav, "calendars", side_effect=auth.AuthError("refused")):
+            st = sync.sync_account(self.account, False, lambda *_: None)
+        self.assertEqual(st["status"], "signin")
+
+
+def _multistatus(data, href="/dav/x.ics"):
+    return ('<d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav"><d:response>'
+            '<d:href>%s</d:href><d:propstat><d:prop><d:getetag>"e9"</d:getetag>'
+            '<cal:calendar-data>%s</cal:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status>'
+            '</d:propstat></d:response></d:multistatus>' % (href, ics(*data).replace("&", "&amp;"))).encode()
+
+
+class OneBadCalendar(unittest.TestCase):
+    """Radicale 3.9 fails a whole calendar's expanding REPORT for one event it
+    can't expand (400 or 500). That calendar is read unexpanded and expanded
+    here; one that still can't be read keeps its old events, and the account's
+    other calendars sync either way."""
+
+    def test_only_a_bad_request_or_a_server_error_retries_unexpanded(self):
+        # A server that is down or overloaded (502 to 504) isn't asked for more.
+        self.assertEqual([caldav.expand_failed(caldav.auth.HttpError("h", c)) for c in (400, 500, 501, 502, 503, 504, 404)],
+                         [True, True, True, False, False, False, False])
+
+    FLOATING = ("BEGIN:VEVENT\nUID:float\nDTSTART:20261005T090000\nDTEND:20261005T100000\n"
+                "RRULE:FREQ=WEEKLY;COUNT=3\nSUMMARY:Floating weekly\nEND:VEVENT")
+    ONE = "BEGIN:VEVENT\nUID:one\nDTSTART:20261003T120000Z\nDTEND:20261003T130000Z\nSUMMARY:One\nEND:VEVENT"
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.patches = [mock.patch.object(sync, "CACHE", self.dir),
+                        mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)),
+                        mock.patch.object(auth, "hidden_calendars", return_value={}),
+                        mock.patch.object(caldav, "login", return_value=caldav.Session(HOME, ME, "pw")),
+                        mock.patch.object(ical, "warn")]
+        for p in self.patches:
+            p.start()
+        self.account = {"name": "F", "provider": "caldav", "email": ME, "url": HOME}
+        self.cals = [{"id": "work", "href": HOME + "work/", "name": "Work", "editable": True, "ctag": "p1"},
+                     {"id": "family", "href": HOME + "family/", "name": "Family", "editable": True, "ctag": "f1"}]
+        self.failing = {}        # calendar id -> (code when expanded, code when not, or None)
+        self.bodies = []
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        shutil.rmtree(self.dir)
+
+    def report(self, session, method, url, body, depth):
+        cid = url.rstrip("/").rsplit("/", 1)[1]
+        expanded = "<c:expand" in body
+        self.bodies.append((cid, expanded))
+        codes = self.failing.get(cid, (None, None))
+        code = codes[0] if expanded else codes[1]
+        if code:
+            raise auth.HttpError("caldav.example.com", code, "Internal Server Error")
+        return _multistatus([self.FLOATING] if cid == "work" else [self.ONE], "/dav/%s/x.ics" % cid)
+
+    def run_sync(self, full=False):
+        with mock.patch.object(caldav, "calendars", return_value=[dict(c) for c in self.cals]), \
+                mock.patch.object(caldav, "_request", side_effect=self.report):
+            return sync.sync_account(self.account, full, lambda *_: None)
+
+    def test_a_refused_expand_is_read_unexpanded_and_expanded_here(self):
+        for code in (400, 500):
+            self.bodies, self.failing = [], {"work": (code, None)}
+            st = self.run_sync(full=True)
+            self.assertEqual((st["status"], st["error"]), ("ok", ""))
+            self.assertEqual(self.bodies, [("work", True), ("work", False), ("family", True)])
+            weekly = sorted(e["start"] for e in st["events"].values() if e["calendar"] == "work")
+            self.assertEqual(len(weekly), 3)   # the series, expanded here
+            self.assertIn("F/family/one", st["events"])
+            self.assertNotIn("error", st["calendars"]["work"])
+
+    def test_a_calendar_that_still_fails_keeps_its_events_and_the_rest_sync(self):
+        st = self.run_sync()
+        before = {u for u, e in st["events"].items() if e["calendar"] == "work"}
+        self.assertEqual(len(before), 3)
+        # Something new lands in both, and Work can't be read at all now.
+        self.cals = [dict(c, ctag=c["ctag"] + "x") for c in self.cals]
+        self.failing = {"work": (500, 500)}
+        self.ONE = self.ONE.replace("UID:one", "UID:two")
+        st = self.run_sync()
+        self.assertEqual(st["status"], "error")
+        self.assertEqual(st["error"], "Work: the server answered HTTP 500")
+        self.assertEqual({u for u, e in st["events"].items() if e["calendar"] == "work"}, before)
+        self.assertEqual([u for u, e in st["events"].items() if e["calendar"] == "family"], ["F/family/two"])
+        self.assertIsNone(st["calendars"]["work"]["cursor"])   # fetched whole next time
+        self.assertEqual((st["windowDay"], st["calendars"]["family"]["cursor"]), ("2026-09-28", "3:f1x"))
+        out = sync.publish([self.account], {"F": st})
+        self.assertEqual([(c["id"], c["error"]) for c in out["calendars"]],
+                         [("work", "the server answered HTTP 500"), ("family", "")])
+        # Fixed on the server: the next pass reads it again, though its ctag hasn't moved.
+        self.failing, self.bodies = {}, []
+        st = self.run_sync()
+        self.assertEqual((st["status"], st["error"], self.bodies), ("ok", "", [("work", True)]))
+
+    def test_only_expand_failures_are_asked_again(self):
+        self.failing = {"work": (404, None)}
+        st = self.run_sync()
+        self.assertEqual(self.bodies, [("work", True), ("family", True)])
+        self.assertEqual(st["error"], "Work: the server answered HTTP 404")
+
+    def test_a_sign_in_problem_is_still_the_whole_account(self):
+        def refuse(*a):
+            raise auth.AuthError("refused")
+        with mock.patch.object(caldav, "calendars", return_value=self.cals), \
+                mock.patch.object(caldav, "_request", side_effect=refuse):
             st = sync.sync_account(self.account, False, lambda *_: None)
         self.assertEqual(st["status"], "signin")
 
