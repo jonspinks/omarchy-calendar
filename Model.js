@@ -742,6 +742,25 @@ function eventMark(row) {
   return ""
 }
 
+// The Settings sheet's choices for the core hours: whole hours from..to, as
+// the clock writes them ("07:00" or "7:00 am"), midnight at the end as 24:00.
+function hourOptions(from, to, use24h) {
+  var out = []
+  for (var h = from; h <= to; h++)
+    out.push({ value: String(h), label: h === 24 ? (use24h ? "24:00" : "midnight") : clockText(h * 60, use24h) })
+  return out
+}
+
+// A new start (or end) for the core hours, the other end moved along when
+// they'd be under the four hours apart coreHours insists on.
+function coreWithStart(core, first) {
+  return { first: first, last: Math.min(24, Math.max(core.last, first + 4)) }
+}
+
+function coreWithEnd(core, last) {
+  return { first: Math.max(0, Math.min(core.first, last - 4)), last: last }
+}
+
 // How a day is marked, the same in every view: today in a filled accent
 // disc, the selected day (when it isn't today) in an accent ring. "today",
 // "selected" or "". The rail's small month had them the other way round

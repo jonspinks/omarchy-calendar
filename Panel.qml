@@ -123,6 +123,8 @@ Panel {
   readonly property bool showMarks: setting("eventMarks", true) !== false
   // The hours the time grids fit to their height (dayStart, dayEnd).
   readonly property var coreHours: Model.coreHours(setting("dayStart", null), setting("dayEnd", null))
+  // Whether the time grids shade the hours outside them ("showWorkingHours").
+  readonly property bool showWorkingHours: setting("showWorkingHours", true) !== false
 
   function setView(v) {
     if (Model.VIEWS.indexOf(v) < 0 || v === root.viewMode) return
@@ -451,6 +453,15 @@ Panel {
 
   function setShowMarks(on) {
     if (on !== root.showMarks) persistSettings({ eventMarks: on })
+  }
+
+  function setCoreHours(first, last) {
+    var c = Model.coreHours(first, last)
+    if (c.first !== root.coreHours.first || c.last !== root.coreHours.last) persistSettings({ dayStart: c.first, dayEnd: c.last })
+  }
+
+  function setShowWorkingHours(on) {
+    if (on !== root.showWorkingHours) persistSettings({ showWorkingHours: on })
   }
 
   // ---- The screensaver. An open panel keeps the keyboard and sits on the

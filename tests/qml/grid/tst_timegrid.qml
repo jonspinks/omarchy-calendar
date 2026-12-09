@@ -56,6 +56,34 @@ Item {
       grid.scrollToNow()
     }
 
+    function offHours(g) {
+      var out = []
+      ;(function walk(item) {
+        for (var i = 0; i < item.children.length; i++) {
+          var c = item.children[i]
+          if (c.objectName === "offHours" && c.visible) out.push([Math.round(c.y), Math.round(c.y + c.height)])
+          walk(c)
+        }
+      })(g)
+      return out
+    }
+
+    function test_the_hours_outside_the_core_are_shaded_when_asked() {
+      compare(offHours(grid), [], "off by default")
+      grid.shadeOffHours = true
+      wait(0)
+      compare(offHours(grid), [[0, Math.round(7 * grid.hourHeight)],
+                               [Math.round(21 * grid.hourHeight), Math.round(24 * grid.hourHeight)]],
+              "midnight to 07:00 and 21:00 to midnight")
+      grid.coreFirst = 0
+      wait(0)
+      compare(offHours(grid).length, 1, "no shade before a day that starts at midnight")
+      grid.coreFirst = 7
+      grid.shadeOffHours = false
+      wait(0)
+      compare(offHours(grid), [], "and gone when turned off")
+    }
+
     function test_the_core_hours_fill_the_height() {
       var s = scroller(grid)
       compare(s.y + s.height, grid.height, "the scroller reaches the bottom")

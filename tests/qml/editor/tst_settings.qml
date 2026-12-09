@@ -11,6 +11,8 @@ Item {
 
   property var calendarsChosen: []
   property var durationsChosen: []
+  property var hoursChosen: []
+  property var shownChosen: []
   property var marksChosen: []
   property int doneCount: 0
 
@@ -22,6 +24,8 @@ Item {
     duration: 60
     onCalendarChosen: function(ref) { root.calendarsChosen.push(ref) }
     onDurationChosen: function(minutes) { root.durationsChosen.push(minutes) }
+    onHoursChosen: function(first, last) { root.hoursChosen.push([first, last]) }
+    onShowWorkingHoursChosen: function(on) { root.shownChosen.push(on) }
     onShowMarksChosen: function(on) { root.marksChosen.push(on) }
     onDone: root.doneCount++
   }
@@ -37,6 +41,11 @@ Item {
       sheet.duration = 60
       root.calendarsChosen = []
       root.durationsChosen = []
+      root.hoursChosen = []
+      root.shownChosen = []
+      sheet.dayStart = 7
+      sheet.dayEnd = 21
+      sheet.showWorkingHours = true
       root.marksChosen = []
       sheet.showMarks = true
       root.doneCount = 0
@@ -69,6 +78,20 @@ Item {
       child("durationPicker").changed("60")
       compare(root.calendarsChosen, [])
       compare(root.durationsChosen, [])
+    }
+
+    function test_working_hours() {
+      compare([child("startPicker").value, child("endPicker").value], ["7", "21"])
+      compare(child("startPicker").options[7].label, "07:00")
+      compare(child("endPicker").options[child("endPicker").options.length - 1].label, "24:00")
+      child("startPicker").changed("9")
+      child("endPicker").changed("17")
+      child("startPicker").changed("19")            // past 21 - 4: the end moves along
+      child("startPicker").changed("7")             // no change
+      compare(root.hoursChosen, [[9, 21], [7, 17], [19, 23]])
+      verify(child("workingHoursToggle").checked)
+      child("workingHoursToggle").clicked()
+      compare(root.shownChosen, [false])
     }
 
     function test_marks_switch() {
