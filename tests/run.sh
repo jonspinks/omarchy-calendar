@@ -25,6 +25,9 @@ if [[ -x $qmltest ]]; then
     QT_QPA_PLATFORM=offscreen "$qmltest" -silent -import "$scratch/qml" -input tests/qml/editor
     # The views' own QML (the hour grid, the month, the year) with test data.
     QT_QPA_PLATFORM=offscreen "$qmltest" -silent -import "$scratch/qml" -input tests/qml/grid
+    # The real Panel.qml and CalendarView.qml with the rest of the shell stood in for (panel_stubs.py).
+    python3 -B tests/qml/panel_stubs.py "$scratch/panel" >/dev/null
+    QT_QPA_PLATFORM=offscreen "$qmltest" -silent -import "$scratch/panel" -input tests/qml/panel
   else
     echo "skip: the editor test needs the Omarchy shell installed"
   fi
