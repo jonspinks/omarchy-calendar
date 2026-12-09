@@ -441,9 +441,12 @@ Item {
       id: timeGrid
       visible: layout.p && layout.p.isTimeView
       canCreate: layout.p ? layout.p.editableCalendars.length > 0 : false
-      width: parent.width
+      // All the height there is: the working hours grow into it, or scroll.
+      anchors.fill: parent
       days: layout.p ? Model.viewDays(layout.p.viewMode, layout.p.selectedKey, layout.p.weekStart, layout.p.daysCount) : []
       showMarks: layout.p ? layout.p.showMarks : false
+      coreFirst: layout.p ? layout.p.coreHours.first : 7
+      coreLast: layout.p ? layout.p.coreHours.last : 21
       byDay: layout.p ? layout.p.eventIndex.byDay : ({})
       todayKey: layout.p ? layout.p.todayKey : ""
       // The week's selected day is where New puts an event; a day view or
@@ -452,8 +455,6 @@ Item {
       use24h: layout.p ? layout.p.use24h : false
       foreground: layout.fg
       fontFamily: layout.fontName
-      // As many hours as the space allows; the rest scroll.
-      visibleHours: Math.max(4, Math.floor((main.height - Style.space(34) - allDayRows * Style.space(20) - Style.space(14)) / hourHeight))
       onOpenEvent: function(ev) { layout.p.openEditor(ev) }
       onJoinEvent: function(url) { layout.p.openUrl(url) }
       onPickDay: function(key) { layout.p.openDay(key) }

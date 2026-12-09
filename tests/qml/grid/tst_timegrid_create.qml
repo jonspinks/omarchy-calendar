@@ -42,10 +42,12 @@ Item {
     function scroller() { return grid.children.filter(function(c) { return c.contentHeight !== undefined })[0] }
     function ghost() { return findChild(grid, "createGhost") }
     // A point a little inside the 15-minute slot at `minutes`, in day column `col`.
+    // The hours start pad below the top of the scroller; 3px keeps a
+    // fractional scale from rounding the point into the slot above.
     function xFor(col) { return grid.gutter + (col + 0.5) * grid.colWidth }
     function yFor(minutes) {
       var s = scroller()
-      return s.y - s.contentY + (minutes - grid.hours.first * 60) / 60 * grid.hourHeight + 1
+      return s.y + grid.pad - s.contentY + (minutes - grid.hours.first * 60) / 60 * grid.hourHeight + 3
     }
     // Moves in small steps, as a hand does, with the button held.
     function drag(col, fromMinutes, toMinutes) {
@@ -56,7 +58,6 @@ Item {
     function args(i) { return Array.prototype.slice.call(created.signalArguments[i === undefined ? created.count - 1 : i]) }
 
     function init() {
-      grid.visibleHours = 13
       grid.height = 700
       grid.byDay = ({})
       grid.canCreate = true
@@ -64,7 +65,7 @@ Item {
       root.moved = []
       created.clear()
       wait(0)
-      scroller().contentY = 0
+      scroller().contentY = 7 * grid.hourHeight     // 07:00 at the top
     }
 
     function test_drag_down() {
@@ -120,28 +121,29 @@ Item {
     }
 
     function test_scrolled_grid() {
-      grid.visibleHours = 6
+      grid.height = 400
       wait(0)
       var s = scroller()
-      s.contentY = 5 * grid.hourHeight          // noon at the top
+      compare(grid.hourHeight, grid.minHourHeight)
+      s.contentY = 12 * grid.hourHeight         // noon at the top
       wait(0)
       drag(5, 13 * 60, 14 * 60 + 30)
       mouseRelease(grid, xFor(5), yFor(14 * 60 + 30))
       compare(args(), ["2026-12-04", 780, 105], "times from the content, not the viewport")
-      compare(s.contentY, 5 * grid.hourHeight, "the press held the grid still")
+      compare(s.contentY, 12 * grid.hourHeight, "the press held the grid still")
     }
 
     function test_autoscroll_at_the_bottom() {
-      grid.visibleHours = 6
+      grid.height = 400
       wait(0)
       var s = scroller()
-      s.contentY = 0                            // 7am at the top
+      s.contentY = 7 * grid.hourHeight          // 7am at the top
       var x = xFor(2), y0 = yFor(9 * 60), bottom = s.y + s.height - 4
       // The time under the pointer at the bottom edge, before any scrolling.
-      var shown = 7 * 60 + (bottom - s.y) / grid.hourHeight * 60
+      var shown = 7 * 60 + (bottom - s.y - grid.pad) / grid.hourHeight * 60
       mousePress(grid, x, y0)
       for (var i = 1; i <= 8; i++) mouseMove(grid, x, y0 + (bottom - y0) * i / 8, -1, Qt.LeftButton)
-      tryVerify(function() { return s.contentY > grid.hourHeight }, 2000, "the grid scrolls under the pointer")
+      tryVerify(function() { return s.contentY > 8 * grid.hourHeight }, 2000, "the grid scrolls under the pointer")
       var end = ghost().range.end
       verify(end > shown + 30, "the event follows the hours scrolling in: " + end)
       mouseRelease(grid, x, bottom)
@@ -151,16 +153,29 @@ Item {
       compare(args()[2], end - 540)
     }
 
+    function test_autoscroll_starts_at_the_edge() {
+      // The timer reads the pointer in the scroller, as a block's drag gives
+      // it, not in the hours, which start pad lower: just inside the edge,
+      // a new event's drag scrolls too.
+      var s = scroller()
+      var x = xFor(2), y0 = yFor(9 * 60), inside = s.y + s.height - grid.hourHeight / 2 + 3
+      mousePress(grid, x, y0)
+      for (var i = 1; i <= 8; i++) mouseMove(grid, x, y0 + (inside - y0) * i / 8, -1, Qt.LeftButton)
+      tryVerify(function() { return s.contentY > 7 * grid.hourHeight }, 2000, "the grid scrolls just inside the edge")
+      mouseRelease(grid, x, inside)
+      compare(grid.dragBlock, null)
+    }
+
     function test_autoscroll_at_the_top() {
-      grid.visibleHours = 6
+      grid.height = 400
       wait(0)
       var s = scroller()
-      s.contentY = 6 * grid.hourHeight          // 13:00 at the top
+      s.contentY = 13 * grid.hourHeight         // 13:00 at the top
       wait(0)
       var x = xFor(2), y0 = yFor(16 * 60), top = s.y + 4
       mousePress(grid, x, y0)
       for (var i = 1; i <= 8; i++) mouseMove(grid, x, y0 + (top - y0) * i / 8, -1, Qt.LeftButton)
-      tryVerify(function() { return s.contentY < 4 * grid.hourHeight }, 2000, "the grid scrolls up under the pointer")
+      tryVerify(function() { return s.contentY < 11 * grid.hourHeight }, 2000, "the grid scrolls up under the pointer")
       var start = ghost().range.start
       verify(start < 12 * 60, "the range follows earlier hours scrolling in: " + start)
       mouseRelease(grid, x, top)
@@ -170,12 +185,24 @@ Item {
       compare(args()[2], 16 * 60 + 15 - start)
     }
 
-    function test_clamped_to_the_hours() {
-      var x = xFor(0), y0 = yFor(18 * 60), below = grid.height + 100
+    function test_clamped_to_the_day() {
+      var x = xFor(0), y0 = yFor(18 * 60), below = grid.height + 250
       mousePress(grid, x, y0)
       for (var i = 1; i <= 8; i++) mouseMove(grid, x, y0 + (below - y0) * i / 8, -1, Qt.LeftButton)
       mouseRelease(grid, x, below)
-      compare(args(), ["2026-11-29", 1080, 120], "held to 8pm")
+      compare(args(), ["2026-11-29", 1080, 360], "held to midnight")
+    }
+
+    function test_an_evening_slot() {
+      // 21:00 to 23:00: past where the grid used to stop.
+      var s = scroller()
+      s.contentY = 12 * grid.hourHeight
+      wait(0)
+      drag(3, 21 * 60, 22 * 60 + 50)
+      mouseRelease(grid, xFor(3), yFor(22 * 60 + 50))
+      compare(args(), ["2026-12-02", 21 * 60, 120])
+      mouseClick(grid, xFor(4), yFor(22 * 60 + 5))
+      compare(args(), ["2026-12-03", 22 * 60, 0], "and a click there")
     }
 
     function test_nothing_to_create_into() {
@@ -194,12 +221,12 @@ Item {
     }
 
     function test_wheel_still_scrolls() {
-      grid.visibleHours = 6
+      grid.height = 400
       wait(0)
       var s = scroller()
-      s.contentY = 0
+      s.contentY = 7 * grid.hourHeight
       mouseWheel(grid, xFor(2), yFor(10 * 60), 0, -120)
-      tryVerify(function() { return s.contentY > 0 }, 2000, "the wheel scrolls the hours")
+      tryVerify(function() { return s.contentY > 7 * grid.hourHeight }, 2000, "the wheel scrolls the hours")
       compare(created.count, 0)
     }
 
@@ -224,7 +251,7 @@ Item {
       var s = scroller()
       // Bottom 6px resize handle of the 10:00–11:00 block.
       var x = xFor(3)
-      var yEdge = s.y - s.contentY + (11 * 60 - grid.hours.first * 60) / 60 * grid.hourHeight - 3
+      var yEdge = s.y + grid.pad - s.contentY + (11 * 60 - grid.hours.first * 60) / 60 * grid.hourHeight - 3
       var yTo = yEdge + grid.hourHeight
       mousePress(grid, x, yEdge)
       for (var i = 1; i <= 8; i++) mouseMove(grid, x, yEdge + (yTo - yEdge) * i / 8, -1, Qt.LeftButton)
@@ -238,21 +265,21 @@ Item {
     }
 
     function test_event_drag_autoscroll_at_edges() {
-      grid.visibleHours = 6
+      grid.height = 400
       grid.byDay = { "2026-12-02": [mine] }
       wait(0)
       var s = scroller()
-      s.contentY = 0                            // 07:00 to 13:00 visible
+      s.contentY = 7 * grid.hourHeight          // 07:00 at the top
       wait(0)
       var x = xFor(3), y0 = yFor(10 * 60 + 20), bottom = s.y + s.height - 4
       mousePress(grid, x, y0)
       for (var i = 1; i <= 8; i++) mouseMove(grid, x, y0 + (bottom - y0) * i / 8, -1, Qt.LeftButton)
       verify(!ghost().visible, "event drag does not wake slotMouse")
-      tryVerify(function() { return s.contentY > grid.hourHeight }, 2000, "event drag auto-scrolls at bottom edge")
+      tryVerify(function() { return s.contentY > 8 * grid.hourHeight }, 2000, "event drag auto-scrolls at bottom edge")
       mouseRelease(grid, x, bottom)
       compare(created.count, 0)
       compare(root.moved.length, 1)
-      verify(new Date(root.moved[0][1]).getHours() >= 13, "dropped past the original viewport")
+      verify(new Date(root.moved[0][1]).getHours() >= 16, "dropped past the original viewport (07:00 to 16:00 at this height)")
       compare(grid.dragBlock, null)
 
       // Now drag an event near the top edge to scroll back up.
@@ -261,13 +288,13 @@ Item {
                    editable: true, organizer: true }
       grid.byDay = { "2026-12-02": [late] }
       wait(0)
-      s.contentY = 6 * grid.hourHeight          // 13:00 to 19:00 visible
+      s.contentY = 13 * grid.hourHeight         // 13:00 at the top
       wait(0)
       var yLate = yFor(15 * 60 + 20), top = s.y + 4
       mousePress(grid, x, yLate)
       for (var i = 1; i <= 8; i++) mouseMove(grid, x, yLate + (top - yLate) * i / 8, -1, Qt.LeftButton)
       verify(!ghost().visible)
-      tryVerify(function() { return s.contentY < 4 * grid.hourHeight }, 2000, "event drag auto-scrolls at top edge")
+      tryVerify(function() { return s.contentY < 11 * grid.hourHeight }, 2000, "event drag auto-scrolls at top edge")
       mouseRelease(grid, x, top)
       compare(created.count, 0)
       compare(root.moved.length, 2)

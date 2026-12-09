@@ -228,6 +228,9 @@ own format, and its 12- or 24-hour choice carries into the calendar.
 `"eventMarks": false` (also in Settings) turns off the marks on events:
 an invitation waiting for your answer is outlined, one you said maybe to
 is striped, and free time is faded.
+`"dayStart"` and `"dayEnd"` (whole hours, 7 and 21 by default) are the hours
+the day, week and days views fit to their height; the rest of the day is
+there by scrolling.
 
 **Key bindings:** the calendar answers IPC, so you can bind keys to it, e.g.
 
