@@ -18,6 +18,13 @@ function eq(got, want, name) {
   console.log((ok ? "ok   " : "FAIL ") + name + (ok ? "" : "\n     got  " + JSON.stringify(got) + "\n     want " + JSON.stringify(want)))
 }
 
+// indexEvents only indexes days in the sync window, or around today without
+// one, so test data without a window would age out of it. Pin one.
+const indexEventsNow = M.indexEvents
+M.indexEvents = function(data, use24h) {
+  return indexEventsNow(Object.assign({ window: ["2026-08-01T00:00:00Z", "2027-06-01T00:00:00Z"] }, data), use24h)
+}
+
 // Times and dates as typed.
 eq(["9", "9:30", "0930", "14:30", "2pm", "2:30 pm", "12am", "12pm", "24:00", "13pm", "9:75"].map(M.parseClock),
    [540, 570, 570, 870, 840, 870, 0, 720, -1, -1, -1], "parseClock")
