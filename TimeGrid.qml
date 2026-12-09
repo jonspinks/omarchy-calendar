@@ -21,19 +21,27 @@ Item {
   property bool use24h: false
   property color foreground: Color.foreground
   property string fontFamily: Style.font.family
+  // The colour a new event is drawn in while it is dragged out.
+  property color newColor: Color.accent
+  // False when no calendar can take a new event: a press in the empty hours
+  // then does nothing, the drag preview included.
+  property bool canCreate: true
 
   signal openEvent(var ev)
   signal joinEvent(string url)
   signal pickDay(string key)
-  signal createAt(string dayKey, int minutes)
+  // A new event: a click on an empty slot (duration 0, the usual length),
+  // or a range dragged out from one.
+  signal createAt(string dayKey, int minutes, int duration)
   // A block dropped at new times (ms). The panel writes it.
   signal moveEvent(var ev, real startMs, real endMs)
 
   // The event being written, so a dropped block stays put until it lands.
   property string writingUid: ""
 
-  // ---- Dragging. One block at a time: it says where the pointer is in the
-  //      scroller's viewport, and the timer scrolls when that is near an edge.
+  // ---- Dragging. One drag at a time, a block's or a new event's: it says
+  //      where the pointer is in the scroller's viewport, and the timer
+  //      scrolls when that is near an edge.
   property var dragBlock: null
   property real dragViewY: 0
   Timer {
@@ -77,6 +85,14 @@ Item {
   }
 
   onDaysChanged: morePopup.close()
+
+  // Escape while a new event is being dragged out: drop it. True when there
+  // was one, so the key does nothing else.
+  function cancelCreate() {
+    if (slotMouse.column < 0) return false
+    slotMouse.cancel()
+    return true
+  }
 
   readonly property int gutter: Style.space(46)
   readonly property int hourHeight: Style.space(40)
@@ -384,17 +400,64 @@ Item {
       width: scroller.width
       height: scroller.contentHeight
 
-      // Behind the events, so a click on one still opens it. A double-click
-      // on an empty hour starts an event then; a drag still scrolls.
+      // Behind the events, so a click on one still opens it. On an empty
+      // slot it is Google Calendar's: the press sets the start, a drag down
+      // or up the length, and letting go opens the new event; a click is one
+      // of the usual length. Holding the press keeps the grid from scrolling
+      // under it; the wheel still scrolls, and so does a drag in the hours.
       MouseArea {
+        id: slotMouse
         anchors.fill: parent
-        onDoubleClicked: function(mouse) {
-          if (mouse.x < grid.gutter || grid.colWidth <= 0) return
-          var col = Math.floor((mouse.x - grid.gutter) / grid.colWidth)
-          if (col < 0 || col >= grid.days.length) return
-          var minutes = Model.slotStart(mouse.y, grid.hourHeight, grid.hours.first, grid.hours.last)
-          if (minutes < 0) return
-          grid.createAt(grid.days[col], minutes)
+        preventStealing: true
+
+        // The day pressed (-1 for none), the press in the content, so the
+        // grid can scroll under the drag, and the pointer in the viewport.
+        property int column: -1
+        property real pressY: 0
+        property real viewY: 0
+        property bool dragging: false
+        // { start, end } in minutes while a new event is dragged out.
+        property var range: null
+
+        onPressed: function(mouse) {
+          var col = grid.colWidth > 0 ? Math.floor((mouse.x - grid.gutter) / grid.colWidth) : -1
+          if (!grid.canCreate || mouse.x < grid.gutter || col < 0 || col >= grid.days.length) { mouse.accepted = false; return }
+          column = col
+          pressY = mouse.y
+          viewY = mouse.y - scroller.contentY
+          dragging = false
+          range = null
+        }
+        onPositionChanged: function(mouse) {
+          if (column < 0) return
+          viewY = mouse.y - scroller.contentY
+          if (!dragging) {
+            if (Math.abs(mouse.y - pressY) < Style.space(6)) return
+            dragging = true
+            grid.dragBlock = slotMouse
+          }
+          follow()
+        }
+        // Where the pointer now is, as a range. Also run by the scroll timer.
+        function follow() {
+          if (!dragging) return
+          grid.dragViewY = viewY
+          range = Model.createRange(pressY, viewY + scroller.contentY, grid.hourHeight, grid.hours.first, grid.hours.last)
+        }
+        onReleased: function(mouse) {
+          var day = column >= 0 ? grid.days[column] : ""
+          var r = range, dragged = dragging
+          cancel()
+          if (!day) return
+          if (dragged) grid.createAt(day, r.start, r.end - r.start)
+          else grid.createAt(day, Model.slotMinute(pressY, grid.hourHeight, grid.hours.first, grid.hours.last), 0)
+        }
+        onCanceled: cancel()
+        function cancel() {
+          if (grid.dragBlock === slotMouse) grid.dragBlock = null
+          column = -1
+          dragging = false
+          range = null
         }
       }
 
@@ -673,6 +736,57 @@ Item {
                 }
               }
             }
+          }
+        }
+      }
+
+      // The new event while it is dragged out, in its calendar's colour.
+      Rectangle {
+        id: ghost
+        objectName: "createGhost"
+        readonly property var range: slotMouse.range
+        visible: range !== null
+        z: 20
+        x: grid.gutter + Math.max(0, slotMouse.column) * grid.colWidth + Style.space(2)
+        y: range ? (range.start - grid.hours.first * 60) / 60 * grid.hourHeight + 1 : 0
+        width: grid.colWidth - Style.space(4)
+        height: range ? Math.max(Style.space(16), (range.end - range.start) / 60 * grid.hourHeight - 2) : 0
+        radius: Style.cornerRadius
+        color: Qt.rgba(grid.newColor.r, grid.newColor.g, grid.newColor.b, 0.42)
+        border.width: Style.normalBorderWidth
+        border.color: grid.newColor
+        clip: true
+
+        Rectangle {
+          width: Style.space(3)
+          height: parent.height
+          radius: width / 2
+          color: grid.newColor
+        }
+
+        Column {
+          anchors.fill: parent
+          anchors.leftMargin: Style.space(6)
+          anchors.rightMargin: Style.space(3)
+          anchors.topMargin: Style.space(2)
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            text: "(No title)"
+            color: grid.foreground
+            font.family: grid.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            text: ghost.range ? Model.clockText(ghost.range.start, grid.use24h) + " – "
+                                + Model.clockText(ghost.range.end, grid.use24h) : ""
+            color: Qt.darker(grid.foreground, 1.4)
+            font.family: grid.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
       }

@@ -52,8 +52,12 @@ PanelKeyCatcher {
     if (dy !== 0 && (p.viewMode === "month" || !p.modern)) p.moveYear(dy)
   }
   onActivateRequested: p.goToToday()
-  // Escape closes the settings sheet first, then the panel.
-  onCloseRequested: p.settingsOpen ? p.closeSettings() : p.close()
+  // Escape drops an event being dragged out, then closes the settings
+  // sheet, then the panel.
+  onCloseRequested: {
+    if (p.modern && modernLayout.cancelCreate()) return
+    p.settingsOpen ? p.closeSettings() : p.close()
+  }
   onTabRequested: function(direction) { p.switchPanel(direction) }
   onTextKey: function(t) {
     if (t >= "1" && t <= "6") { p.setView(Model.VIEWS[Number(t) - 1]); p.setLayout(true) }
@@ -444,6 +448,7 @@ PanelKeyCatcher {
         height: implicitHeight
         days: Model.viewDays(p.viewMode, p.selectedKey, p.weekStart, p.daysCount)
         showMarks: p.showMarks
+        canCreate: p.editableCalendars.length > 0
         byDay: p.eventIndex.byDay
         todayKey: p.todayKey
         use24h: p.use24h
@@ -452,7 +457,7 @@ PanelKeyCatcher {
         onOpenEvent: function(ev) { p.openEditor(ev) }
         onJoinEvent: function(url) { p.openUrl(url) }
         onPickDay: function(key) { p.openDay(key) }
-        onCreateAt: function(dayKey, minutes) { p.newEvent(dayKey, minutes) }
+        onCreateAt: function(dayKey, minutes, duration) { p.newEvent(dayKey, minutes, duration) }
         writingUid: p.writingUid
         onMoveEvent: function(ev, startMs, endMs) { p.moveEvent(ev, startMs, endMs) }
       }
