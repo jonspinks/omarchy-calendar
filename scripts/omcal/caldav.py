@@ -497,14 +497,30 @@ def _addr(value):
     return v[7:] if v.lower().startswith("mailto:") else v
 
 
+def own_addresses(a):
+    """The account's own address and any others it is known by, as the `me`
+    the readers take: comma-separated, lower case. "addresses" in
+    accounts.json lists the others, e.g. a work address whose invitations a
+    read-only mirror carries, or the old addresses an imported history was
+    sent to."""
+    out = [a.get("email") or ""] + list(a.get("addresses") or [])
+    return ",".join(x.strip().lower() for x in out if x and x.strip())
+
+
+def _mine(me):
+    return {x.strip().lower() for x in (me or "").split(",") if x.strip()}
+
+
 def guests(v, me):
-    """The guest list's fields, and this account's own ATTENDEE entry (or None)."""
+    """The guest list's fields, and this account's own ATTENDEE entry (or None).
+    me is one address or several, comma-separated (own_addresses)."""
+    addrs = _mine(me)
     org_value, org_params = v.get("ORGANIZER") or ("", {})
     org = _addr(org_value).lower()
     out, mine = [], None
     for value, params in v.all("ATTENDEE"):
         addr = _addr(value)
-        is_me = bool(me) and addr.lower() == me
+        is_me = addr.lower() in addrs
         if is_me:
             mine = params
         out.append(guest(addr, params.get("CN"), PARTSTAT.get(params.get("PARTSTAT", "").upper(), "needsAction"),
@@ -513,7 +529,7 @@ def guests(v, me):
                          room=params.get("CUTYPE", "").upper() in ("ROOM", "RESOURCE")))
     if out and org and not any(g["organizer"] for g in out):
         out.append(guest(_addr(org_value), org_params.get("CN"), "accepted", organizer=True,
-                         me=bool(me) and org == me))
+                         me=org in addrs))
     return guest_fields(out), mine
 
 
@@ -534,7 +550,7 @@ def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href
     organiser and your answer stay as written, so a declined one still reads
     as declined.
     """
-    me = (me or "").lower()
+    addrs = _mine(me)
     uid = v.value("UID")
     rid = v.get("RECURRENCE-ID")
     rid_key = ical.instant_key(ical.value_time(rid)) if rid else (
@@ -542,7 +558,10 @@ def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href
     all_day = not isinstance(start, datetime)
     org = _addr(v.value("ORGANIZER")).lower()
     fields, mine = guests(v, me)
-    organizer = bool(me) and org == me or not org and not v.get("ATTENDEE")
+    # The organiser stays the organiser everywhere, so an invitation still
+    # says whether you said yes, maybe or no (and a declined one fades). On a
+    # server that doesn't schedule it is editable all the same (below).
+    organizer = org in addrs or not org and not v.get("ATTENDEE")
     if organizer:
         response = "organizer"
     elif mine is not None:

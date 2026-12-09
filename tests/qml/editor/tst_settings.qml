@@ -11,6 +11,7 @@ Item {
 
   property var calendarsChosen: []
   property var durationsChosen: []
+  property var marksChosen: []
   property int doneCount: 0
 
   Datebook.SettingsSheet {
@@ -21,6 +22,7 @@ Item {
     duration: 60
     onCalendarChosen: function(ref) { root.calendarsChosen.push(ref) }
     onDurationChosen: function(minutes) { root.durationsChosen.push(minutes) }
+    onShowMarksChosen: function(on) { root.marksChosen.push(on) }
     onDone: root.doneCount++
   }
 
@@ -35,6 +37,8 @@ Item {
       sheet.duration = 60
       root.calendarsChosen = []
       root.durationsChosen = []
+      root.marksChosen = []
+      sheet.showMarks = true
       root.doneCount = 0
     }
 
@@ -65,6 +69,12 @@ Item {
       child("durationPicker").changed("60")
       compare(root.calendarsChosen, [])
       compare(root.durationsChosen, [])
+    }
+
+    function test_marks_switch() {
+      verify(child("marksToggle").checked)
+      child("marksToggle").clicked()
+      compare(root.marksChosen, [false])
     }
 
     function test_done_closes() {

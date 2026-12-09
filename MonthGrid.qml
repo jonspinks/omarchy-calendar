@@ -17,6 +17,8 @@ Item {
   property int weekStart: 1
   property var byDay: ({})
   property bool use24h: false
+  // Model.eventMark on the chips ("eventMarks": false turns it off).
+  property bool showMarks: false
   property color foreground: Color.foreground
   property string fontFamily: Style.font.family
 
@@ -140,13 +142,32 @@ Item {
               Rectangle {
                 id: chip
                 required property var modelData
+                objectName: "chip " + modelData.uid
+                // Model.eventMark: an all-day chip is outlined, striped or
+                // lighter as a block is; a timed one's dot goes hollow
+                // (waiting), half filled (maybe) or faint (free).
+                readonly property string mark: month.showMarks ? Model.eventMark(modelData) : ""
+                readonly property real allDayAlpha: (chipMouse.containsMouse ? 0.45 : 0.30)
+                                                    * (mark === "waiting" ? 0.25 : mark === "free" ? 0.35 : mark === "maybe" ? 0.55 : 1)
                 width: parent.width
                 height: month.chipHeight
                 radius: Style.cornerRadius
                 color: chip.modelData.allDay
-                       ? Qt.rgba(Qt.color(chip.modelData.color).r, Qt.color(chip.modelData.color).g, Qt.color(chip.modelData.color).b, chipMouse.containsMouse ? 0.45 : 0.30)
+                       ? Qt.rgba(Qt.color(chip.modelData.color).r, Qt.color(chip.modelData.color).g, Qt.color(chip.modelData.color).b, allDayAlpha)
                        : chipMouse.containsMouse ? Style.hoverFillFor(month.foreground, Color.accent) : "transparent"
+                border.width: chip.modelData.allDay && mark === "waiting" ? Style.normalBorderWidth : 0
+                border.color: chip.modelData.color
                 opacity: chip.modelData.declined ? 0.5 : 1
+                clip: true
+
+                Loader {
+                  // Only a maybe makes its Canvas: a busy month would otherwise carry
+                  // one, hidden, on every chip.
+                  objectName: "stripes"
+                  anchors.fill: parent
+                  active: chip.modelData.allDay && chip.mark === "maybe"
+                  sourceComponent: Component { Stripes { color: chip.modelData.color } }
+                }
 
                 Rectangle {
                   id: dot
@@ -156,7 +177,11 @@ Item {
                   width: Style.space(6)
                   height: width
                   radius: width / 2
-                  color: chip.modelData.color
+                  readonly property color c: Qt.color(chip.modelData.color)
+                  color: chip.mark === "waiting" ? "transparent" : chip.mark === "maybe" ? Qt.rgba(c.r, c.g, c.b, 0.45) : c
+                  border.width: chip.mark === "waiting" || chip.mark === "maybe" ? Math.max(1, Style.normalBorderWidth) : 0
+                  border.color: c
+                  opacity: chip.mark === "free" ? 0.4 : 1
                 }
 
                 Text {

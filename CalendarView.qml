@@ -400,10 +400,12 @@ PanelKeyCatcher {
         calendars: p.editableCalendars
         calendarRef: p.settingsOpen ? p.defaultCalendar() : ""
         duration: p.defaultDuration
+        showMarks: p.showMarks
         foreground: p.contentForeground
         fontFamily: p.contentFontFamily
         onCalendarChosen: function(ref) { p.setDefaultCalendar(ref) }
         onDurationChosen: function(minutes) { p.setDefaultDuration(minutes) }
+        onShowMarksChosen: function(on) { p.setShowMarks(on) }
         onDone: p.closeSettings()
       }
 
@@ -434,6 +436,7 @@ PanelKeyCatcher {
         anchors.horizontalCenter: parent.horizontalCenter
         height: implicitHeight
         days: Model.viewDays(p.viewMode, p.selectedKey, p.weekStart, p.daysCount)
+        showMarks: p.showMarks
         byDay: p.eventIndex.byDay
         todayKey: p.todayKey
         use24h: p.use24h

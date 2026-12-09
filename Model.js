@@ -730,6 +730,19 @@ function hourRange(dayKeys, byDay) {
   return { first: first, last: last }
 }
 
+// How an event is marked in the views, when marks are on ("eventMarks"):
+// "waiting" for an invitation you haven't answered (outlined), "maybe" for
+// one you said maybe to (striped), "free" for time it doesn't take (faded),
+// else "". Before, an invitation waiting for a reply looked exactly like an
+// accepted meeting. A declined one keeps its own look (faded, struck through).
+function eventMark(row) {
+  if (!row || row.declined) return ""
+  if (row.response === "needsAction") return "waiting"
+  if (row.response === "tentative") return "maybe"
+  if (row.busy === false) return "free"
+  return ""
+}
+
 // How a day is marked, the same in every view: today in a filled accent
 // disc, the selected day (when it isn't today) in an accent ring. "today",
 // "selected" or "". The rail's small month had them the other way round

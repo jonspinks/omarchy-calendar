@@ -148,6 +148,12 @@ event on such a server can be changed wherever the calendar can be written,
 whoever organised it; an invitation still shows whether you said yes, maybe
 or no.
 
+Where invitations reach such a server from elsewhere (a read-only mirror of
+a work calendar, or an imported history), Datebook still reads whether you
+said yes, so they can be marked (below), if it knows the addresses they were
+sent to. List them under the account in `accounts.json`:
+`"addresses": ["me@work.example", "old@example.com"]`.
+
 An edit changes only what you changed: the event is read from the server,
 just those lines are rewritten, and everything else in it (alarms, time
 zones, notes other apps keep there) goes back exactly as it was.
@@ -215,6 +221,9 @@ days the days view shows (2 to 7, 4 by default); `"defaultCalendar"`
 (`"<account>/<calendar id>"`) and `"defaultDuration"` (15, 30, 45, 60, 90 or
 120 minutes) are what the Settings sheet writes; `"format"` is the clock's
 own format, and its 12- or 24-hour choice carries into the calendar.
+`"eventMarks": false` (also in Settings) turns off the marks on events:
+an invitation waiting for your answer is outlined, one you said maybe to
+is striped, and free time is faded.
 
 **Key bindings:** the calendar answers IPC, so you can bind keys to it, e.g.
 

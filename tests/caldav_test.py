@@ -511,6 +511,38 @@ class Syncing(unittest.TestCase):
         e = st["events"]["F/work/meet-1@example.com"]
         self.assertEqual((st["scheduling"], e["organizer"], e["editable"]), (False, False, True))
 
+    def test_without_scheduling_an_invitation_still_says_if_you_answered(self):
+        # A mirror of a work calendar: the work address is one of the account's
+        # "addresses", not its email. The event is yours to edit, and your
+        # answer is the invitation's PARTSTAT, which the views mark.
+        self.cal["editable"] = True
+        self.account["email"] = ""
+        invite = ("BEGIN:VEVENT\nUID:inv\nDTSTART:20261003T150000Z\nDTEND:20261003T160000Z\n"
+                  "ORGANIZER:mailto:boss@corp.example\nATTENDEE;PARTSTAT=%s:mailto:Me@Corp.Example\n"
+                  "ATTENDEE;PARTSTAT=ACCEPTED:mailto:boss@corp.example\nEND:VEVENT")
+        with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)), \
+                mock.patch.object(caldav, "schedules", return_value=False):
+            st = self.run_sync("c1", [invite % "NEEDS-ACTION"])
+            e = st["events"]["F/work/inv"]
+            self.assertEqual((e["response"], e["organizer"], e["editable"]), ("none", False, True),
+                             "no address of yours on it yet: nothing to answer")
+            self.account["addresses"] = ["me@corp.example"]
+            st = self.run_sync("c1", [invite % "NEEDS-ACTION"])   # a new address: read again
+            e = st["events"]["F/work/inv"]
+            self.assertEqual((e["response"], e["organizer"], e["editable"]), ("needsAction", False, True))
+            self.assertEqual([g["me"] for g in e["guests"]], [False, True])
+            st = self.run_sync("c2", [invite % "TENTATIVE"])
+            self.assertEqual(st["events"]["F/work/inv"]["response"], "tentative")
+            # Organised from one of your addresses and listed as a guest too, as
+            # exported files often are: yours, not an invitation waiting.
+            mine = invite.replace("mailto:boss@corp.example\nATTENDEE;PARTSTAT=%s", "mailto:me@corp.example\nATTENDEE;PARTSTAT=%s")
+            st = self.run_sync("c3", [mine % "NEEDS-ACTION"])
+            self.assertEqual(st["events"]["F/work/inv"]["response"], "organizer")
+
+    def test_own_addresses(self):
+        self.assertEqual(caldav.own_addresses({"email": "A@x.co", "addresses": [" b@Y.co ", ""]}), "a@x.co,b@y.co")
+        self.assertEqual(caldav.own_addresses({"email": ""}), "")
+
     def test_into_events_json(self):
         with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)):
             st = self.run_sync("c1", [MEETING])

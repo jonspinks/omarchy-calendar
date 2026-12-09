@@ -309,7 +309,7 @@ def _resource(a, cid, href, stored, was=None):
         cal = (st.get("calendars") or {}).get(cid)
         if stored and cal:
             window = st.get("window") or sync.window_now()[1]
-            for x in caldav.resource_events(a["name"], cal, stored[0], stored[1], window, a.get("email", ""), href,
+            for x in caldav.resource_events(a["name"], cal, stored[0], stored[1], window, caldav.own_addresses(a), href,
                                             st.get("scheduling", True) is not False):
                 events[x["uid"]] = x
         st["events"] = events

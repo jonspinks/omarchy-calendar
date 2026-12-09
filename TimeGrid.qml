@@ -80,6 +80,13 @@ Item {
 
   readonly property int gutter: Style.space(46)
   readonly property int hourHeight: Style.space(40)
+  // Invitations waiting for an answer outlined, maybes striped, free time
+  // faded (Model.eventMark; "eventMarks": false turns them off).
+  property bool showMarks: false
+  // A block's or chip's tint for a mark: hollow, lighter, or the usual.
+  function markAlpha(mark, alpha) {
+    return mark === "waiting" ? alpha * 0.25 : mark === "free" ? alpha * 0.35 : mark === "maybe" ? alpha * 0.55 : alpha
+  }
   property int visibleHours: 11
   readonly property real colWidth: days.length ? (width - gutter) / days.length : 0
   readonly property var hours: Model.hourRange(days, byDay)
@@ -194,13 +201,26 @@ Item {
             id: allDayChip
             required property var modelData
             objectName: "allday " + allDayCol.modelData + " " + modelData.uid
+            readonly property string mark: grid.showMarks ? Model.eventMark(modelData) : ""
             width: allDayCol.width - Style.space(3)
             height: Style.space(18)
             radius: Style.cornerRadius
             // Brighter under the pointer, as a block in the hours is.
             color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b,
-                           allDayMouse.containsMouse ? 0.45 : 0.28)
+                           grid.markAlpha(mark, allDayMouse.containsMouse ? 0.45 : 0.28))
+            border.width: mark === "waiting" ? Style.normalBorderWidth : 0
+            border.color: modelData.color
             opacity: modelData.declined ? 0.5 : 1
+            clip: true
+
+            Loader {
+              // Only a maybe makes its Canvas: a busy month would otherwise carry
+              // one, hidden, on every chip.
+              objectName: "stripes"
+              anchors.fill: parent
+              active: allDayChip.mark === "maybe"
+              sourceComponent: Component { Stripes { color: allDayChip.modelData.color } }
+            }
 
             Text {
               anchors.fill: parent
@@ -260,6 +280,7 @@ Item {
   // Names the all-day events the strip left off. A row opens the event.
   Popup {
     id: morePopup
+    objectName: "morePopup"
     padding: Style.space(6)
     width: Style.space(280)
     // Counted from the rows, not the column's height: the column is given
@@ -289,11 +310,26 @@ Item {
         Rectangle {
           id: moreRow
           required property var modelData
+          objectName: "more " + modelData.uid
           width: moreColumn.width
           height: Style.space(26)
           radius: Style.cornerRadius
-          color: Qt.rgba(Qt.color(moreRow.modelData.color).r, Qt.color(moreRow.modelData.color).g, Qt.color(moreRow.modelData.color).b, moreRowMouse.containsMouse ? 0.45 : 0.28)
+          readonly property string mark: grid.showMarks ? Model.eventMark(moreRow.modelData) : ""
+          color: Qt.rgba(Qt.color(moreRow.modelData.color).r, Qt.color(moreRow.modelData.color).g, Qt.color(moreRow.modelData.color).b,
+                         grid.markAlpha(mark, moreRowMouse.containsMouse ? 0.45 : 0.28))
+          border.width: mark === "waiting" ? Style.normalBorderWidth : 0
+          border.color: moreRow.modelData.color
           opacity: moreRow.modelData.declined ? 0.5 : 1
+          clip: true
+
+          Loader {
+            // Only a maybe makes its Canvas: a busy month would otherwise carry
+            // one, hidden, on every chip.
+            objectName: "stripes"
+            anchors.fill: parent
+            active: moreRow.mark === "maybe"
+            sourceComponent: Component { Stripes { color: moreRow.modelData.color } }
+          }
 
           Text {
             anchors.fill: parent
@@ -426,6 +462,7 @@ Item {
               id: block
               required property var modelData
               readonly property var ev: modelData.event
+              objectName: "block " + dayCol.modelData + " " + ev.uid
               readonly property real slot: (dayCol.width - Style.space(4)) / modelData.columns
               readonly property real startMs: new Date(ev.start).getTime()
               readonly property real endMs: new Date(ev.end).getTime()
@@ -520,13 +557,25 @@ Item {
               // writes them, small enough to fit.
               readonly property bool oneLine: height < Style.space(30) && !lifted
               radius: Style.cornerRadius
-              color: Qt.rgba(Qt.color(ev.color).r, Qt.color(ev.color).g, Qt.color(ev.color).b, (blockMouse.containsMouse || lifted) ? 0.42 : 0.28)
-              border.width: lifted ? Style.normalBorderWidth : 0
+              readonly property string mark: grid.showMarks ? Model.eventMark(ev) : ""
+              color: Qt.rgba(Qt.color(ev.color).r, Qt.color(ev.color).g, Qt.color(ev.color).b,
+                             grid.markAlpha(mark, (blockMouse.containsMouse || lifted) ? 0.42 : 0.28))
+              border.width: lifted || mark === "waiting" ? Style.normalBorderWidth : 0
               border.color: ev.color
               opacity: ev.declined ? 0.45 : 1
               clip: true
 
+              Loader {
+                // Only a maybe makes its Canvas: a busy month would otherwise carry
+                // one, hidden, on every chip.
+                objectName: "stripes"
+                anchors.fill: parent
+                active: block.mark === "maybe"
+                sourceComponent: Component { Stripes { color: block.ev.color } }
+              }
+
               Rectangle {
+                opacity: block.mark === "free" ? 0.35 : 1
                 width: Style.space(3)
                 height: parent.height
                 radius: width / 2

@@ -119,6 +119,8 @@ Panel {
   readonly property bool isTimeView: modern && (viewMode === "day" || viewMode === "week" || viewMode === "workweek" || viewMode === "days")
   // How many days the "days" view shows (setting daysCount, 2 to 7).
   readonly property int daysCount: Model.daysCount(setting("daysCount", 4))
+  // Whether the views mark unanswered invitations, maybes and free time (Model.eventMark).
+  readonly property bool showMarks: setting("eventMarks", true) !== false
 
   function setView(v) {
     if (Model.VIEWS.indexOf(v) < 0 || v === root.viewMode) return
@@ -405,6 +407,10 @@ Panel {
   function setDefaultDuration(minutes) {
     var m = Model.meetingLength(minutes)
     if (m !== root.defaultDuration) persistSettings({ defaultDuration: m })
+  }
+
+  function setShowMarks(on) {
+    if (on !== root.showMarks) persistSettings({ eventMarks: on })
   }
 
   // ---- The screensaver. An open panel keeps the keyboard and sits on the

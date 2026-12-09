@@ -9,7 +9,7 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
   " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotStart," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
-  + " sinceText, meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, dayLayout, dateOrder }")()
+  + " sinceText, meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, dayLayout, dateOrder, eventMark }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -293,6 +293,20 @@ const sidx = M.indexEvents({
 }, true)
 eq(sidx.byDay["2026-10-02"].map(function(r) { return [r.account, r.scheduling] }).sort(),
    [["G", true], ["R", false]], "indexEvents: scheduling per account")
+// On a server that doesn't schedule, someone else's meeting keeps its answer
+// (so it can be marked, or fade once declined) and is still yours to move.
+const aidx = M.indexEvents({
+  accounts: [{ name: "R", provider: "caldav", scheduling: false }],
+  calendars: [{ account: "R", id: "w", name: "W", editable: true }],
+  events: [["1", "needsAction"], ["2", "declined"]].map(function(x) {
+    return { uid: "R/w/" + x[0], account: "R", calendar: "w", title: "x", allDay: false,
+             start: "2026-10-02T15:00:00Z", end: "2026-10-02T16:00:00Z", status: "confirmed",
+             response: x[1], organizer: false, editable: true }
+  })
+}, true)
+eq(aidx.byDay["2026-10-02"].map(function(r) { return [r.uid, M.eventMark(r), r.declined] }).sort(),
+   [["R/w/1", "waiting", false], ["R/w/2", "", true]],
+   "indexEvents: an answer kept where the server doesn't schedule")
 // A calendar the last sync couldn't read is named in the rail.
 eq(M.indexEvents({ accounts: [{ name: "F", status: "error", error: "Work: the server answered HTTP 500" }],
                    calendars: [{ account: "F", id: "p", name: "Work", error: "the server answered HTTP 500" },
@@ -584,6 +598,12 @@ eq(lay([["A", 16, 16.25], ["B", 16.25, 16.5], ["C", 16.5, 16.75]]).map(r => [r[0
    [["A", 1, 1, 15], ["B", 1, 1, 15], ["C", 1, 1, 1440 - 990]], "dayLayout: back to back, each may only grow to the next")
 eq(lay([["Wide", 9, 10], ["Narrow", 9, 9.5], ["After", 9.5, 10]]).map(r => [r[0], r[1], r[2]]),
    [["Wide", 0, 1], ["Narrow", 1, 1], ["After", 1, 1]], "dayLayout: no widening into a column in use")
+
+// Marks: an invitation waiting for an answer, a maybe, free time.
+eq([{ response: "needsAction" }, { response: "tentative" }, { response: "tentative", busy: false },
+    { response: "organizer", busy: false }, { response: "accepted", busy: true }, { response: "organizer" },
+    { response: "needsAction", declined: true }, null].map(M.eventMark),
+   ["waiting", "maybe", "maybe", "free", "", "", "", ""], "eventMark")
 
 if (failed) { console.log(failed + " failed"); process.exit(1) }
 console.log("all passed")

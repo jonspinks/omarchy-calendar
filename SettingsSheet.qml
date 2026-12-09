@@ -7,18 +7,21 @@ import "Model.js" as Model
 // still a choice on the event itself; this is only where the form begins.
 //
 // It owns no state: the panel passes the current values in and writes the
-// choices to the widget's shell.json entry (defaultCalendar, defaultDuration).
+// choices to the widget's shell.json entry (defaultCalendar, defaultDuration,
+// eventMarks).
 Item {
   id: sheet
 
   property var calendars: []          // [{ value: "<account>/<id>", label }], editable ones
   property string calendarRef: ""     // the one new events start on now
   property int duration: 60           // minutes; one of Model.MEETING_LENGTHS
+  property bool showMarks: true
   property color foreground: Color.foreground
   property string fontFamily: Style.font.family
 
   signal calendarChosen(string ref)
   signal durationChosen(int minutes)
+  signal showMarksChosen(bool on)
   signal done()
 
   implicitHeight: column.implicitHeight
@@ -81,6 +84,19 @@ Item {
       wrapMode: Text.WordWrap
       font.letterSpacing: 0
       text: "New events start here; each one can still be changed in its own form."
+    }
+
+    Caption { topPadding: Style.space(6); text: "EVENTS" }
+    Toggle {
+      id: marksToggle
+      objectName: "marksToggle"
+      width: parent.width
+      label: "Mark invitations and free time"
+      description: "Outlined: waiting for your answer. Striped: maybe. Faded: free."
+      checked: sheet.showMarks
+      foreground: sheet.foreground
+      fontFamily: sheet.fontFamily
+      onClicked: sheet.showMarksChosen(!sheet.showMarks)
     }
 
     Item {

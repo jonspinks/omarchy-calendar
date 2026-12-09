@@ -419,6 +419,7 @@ Item {
 
     MonthGrid {
       visible: layout.p && layout.p.viewMode === "month"
+      showMarks: layout.p ? layout.p.showMarks : false
       anchors.fill: parent
       year: layout.p ? layout.p.viewYear : 2026
       monthIndex: layout.p ? layout.p.viewMonth : 0
@@ -439,6 +440,7 @@ Item {
       visible: layout.p && layout.p.isTimeView
       width: parent.width
       days: layout.p ? Model.viewDays(layout.p.viewMode, layout.p.selectedKey, layout.p.weekStart, layout.p.daysCount) : []
+      showMarks: layout.p ? layout.p.showMarks : false
       byDay: layout.p ? layout.p.eventIndex.byDay : ({})
       todayKey: layout.p ? layout.p.todayKey : ""
       // The week's selected day is where New puts an event; a day view or
@@ -515,10 +517,12 @@ Item {
         calendars: layout.p ? layout.p.editableCalendars : []
         calendarRef: layout.p && layout.p.settingsOpen ? layout.p.defaultCalendar() : ""
         duration: layout.p ? layout.p.defaultDuration : 60
+        showMarks: layout.p ? layout.p.showMarks : true
         foreground: layout.fg
         fontFamily: layout.fontName
         onCalendarChosen: function(ref) { layout.p.setDefaultCalendar(ref) }
         onDurationChosen: function(minutes) { layout.p.setDefaultDuration(minutes) }
+        onShowMarksChosen: function(on) { layout.p.setShowMarks(on) }
         onDone: layout.p.closeSettings()
       }
     }
