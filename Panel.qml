@@ -341,16 +341,24 @@ Panel {
     }
   }
 
-  function newEvent(dayKey, minutes) {
+  // From the hour grid: the slot clicked (minutes), or a range dragged out
+  // from it (minutes and duration).
+  function newEvent(dayKey, minutes, duration) {
+    // Nowhere to put it: New is hidden then, and a click or drag in the
+    // hours, or n, does nothing either.
+    if (!root.editableCalendars.length) return
     if (root.keepChangedDraft()) return
     root.settingsOpen = false
     root.editorError = ""
     root.draftEvent = null
-    if (dayKey) {
+    // The N-days view starts on the selected day, so selecting a later one
+    // there would move the view away from the event being made.
+    if (dayKey && !(root.isTimeView && root.viewMode === "days")) {
       root.selectedKey = dayKey
       root.showSelectedMonth()
     }
-    var d = Model.newDraft(root.selectedKey, new Date(), root.defaultCalendar(), minutes, root.defaultDuration)
+    var d = Model.newDraft(dayKey || root.selectedKey, new Date(), root.defaultCalendar(), minutes, root.defaultDuration,
+                           duration > 0 ? minutes + duration : undefined)
     root.createBaseline = Model.draftSnapshot(d)
     root.draft = d
   }

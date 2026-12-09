@@ -25,6 +25,7 @@ Item {
   function rememberDraft() { sheetEditor.remember() }
   function resumeDraft() { sheetEditor.resume() }
   function collectDraft() { return sheetEditor.draft ? sheetEditor.collect() : null }
+  function cancelCreate() { return timeGrid.cancelCreate() }
 
   readonly property string title: {
     if (!p) return ""
@@ -439,6 +440,7 @@ Item {
     TimeGrid {
       id: timeGrid
       visible: layout.p && layout.p.isTimeView
+      canCreate: layout.p ? layout.p.editableCalendars.length > 0 : false
       width: parent.width
       days: layout.p ? Model.viewDays(layout.p.viewMode, layout.p.selectedKey, layout.p.weekStart, layout.p.daysCount) : []
       showMarks: layout.p ? layout.p.showMarks : false
@@ -455,7 +457,12 @@ Item {
       onOpenEvent: function(ev) { layout.p.openEditor(ev) }
       onJoinEvent: function(url) { layout.p.openUrl(url) }
       onPickDay: function(key) { layout.p.openDay(key) }
-      onCreateAt: function(dayKey, minutes) { layout.p.newEvent(dayKey, minutes) }
+      onCreateAt: function(dayKey, minutes, duration) { layout.p.newEvent(dayKey, minutes, duration) }
+      // Where a new event will go: drawn in that calendar's colour as it is dragged out.
+      newColor: {
+        var cal = layout.p ? layout.p.eventIndex.calendars[layout.p.defaultCalendar()] : null
+        return cal ? cal.color : Color.accent
+      }
       writingUid: layout.p ? layout.p.writingUid : ""
       onMoveEvent: function(ev, startMs, endMs) { layout.p.moveEvent(ev, startMs, endMs) }
     }
@@ -487,6 +494,10 @@ Item {
     MouseArea {
       anchors.fill: parent
       onClicked: layout.p.settingsOpen ? layout.p.closeSettings() : layout.p.closeEditor()
+      // A click in the hour grid opens a new event, so the second click of
+      // a double-click (how an event was started before) lands here: taken
+      // as a double-click, it doesn't count as a click and close the sheet.
+      onDoubleClicked: {}
     }
   }
 

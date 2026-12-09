@@ -265,5 +265,34 @@ Item {
       verify(grids.length > 0)
       for (var i = 0; i < grids.length; i++) verify(!grids[i].visible, "no time grid is shown in classic layout")
     }
+
+    function test_new_event_in_days_view_keeps_anchor_day() {
+      panel.setView("days")
+      panel.pickDay("2026-11-30")
+      wait(0)
+      panel.newEvent("2026-12-02", 9 * 60, 90)
+      wait(0)
+      verify(panel.editorOpen)
+      compare(panel.selectedKey, "2026-11-30", "4-days view stays anchored on the start day")
+      compare(panel.draft.date, "2026-12-02", "draft opens on the dragged day")
+      compare(panel.draft.from, "09:00")
+      compare(panel.draft.to, "10:30")
+      panel.closeEditor()
+      panel.setView("week")
+    }
+
+    function test_new_event_ignored_without_editable_calendar() {
+      panel.ingest(JSON.stringify({
+        accounts: [{ name: "Work", provider: "caldav", status: "ok" }],
+        calendars: [{ account: "Work", id: "ro", name: "Read-only", shown: true, editable: false, color: "#7aa2f7" }],
+        events: []
+      }))
+      wait(0)
+      panel.newEvent("2026-12-01", 600, 60)
+      verify(!panel.editorOpen, "nothing to make when no calendar is writable")
+      var grids = findTimeGrids(panel.view, [])
+      verify(grids.length > 0)
+      for (var i = 0; i < grids.length; i++) verify(!grids[i].canCreate, "and the hours draw no new event")
+    }
   }
 }

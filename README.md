@@ -181,8 +181,12 @@ ID. If the organisation requires admin consent, an admin has to grant it once.
 
 - **Click an event** to open it: edit it, delete it, answer it, open it in
   Google Calendar or Outlook, or join it. **New** (or `n`) starts one on the
-  selected day. In a day or week view, double-click an empty hour to start
-  one then.
+  selected day.
+- **Drag out a new event** in a day, week, work week or days view, as in
+  Google Calendar: press on an empty slot for the start, drag down (or up)
+  for the length, in 15-minute steps, and let go to fill in the rest. A
+  click starts one of the usual length there; Escape while dragging drops
+  it. Your own events still drag to a new time.
 - **Guests:** an event lists everyone invited and their answers. On one you
   can edit, **−** takes a guest off and the box below adds a name or an
   address (several, separated by commas, or press Enter after each). Names

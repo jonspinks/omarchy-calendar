@@ -1139,13 +1139,23 @@ function dragArgs(ev, startMs, endMs) {
   return draftArgs(d)
 }
 
-// Minutes after midnight for a click in the hour grid, or -1 when it misses
-// the hours that grid is showing. y is measured from the first hour's line.
-function slotStart(y, hourHeight, firstHour, lastHour) {
-  if (!(hourHeight > 0)) return -1
-  var index = Math.floor(y / hourHeight)
-  if (index < 0 || index >= lastHour - firstHour) return -1
-  return (firstHour + index) * 60
+// The 15-minute slot a point in the hour grid falls in, as minutes after
+// midnight, held to the hours the grid shows: a pointer dragged past the top
+// or bottom stays on the first or last slot. y is from the first hour's line.
+function slotMinute(y, hourHeight, firstHour, lastHour) {
+  if (!(hourHeight > 0)) return firstHour * 60
+  var m = firstHour * 60 + Math.floor(y / hourHeight * 4) * 15
+  return Math.max(firstHour * 60, Math.min(lastHour * 60 - 15, m))
+}
+
+// A new event dragged out in the hour grid, from a press at pressY to the
+// pointer at y, as Google Calendar draws it: every 15-minute slot from the
+// earlier to the later, the pressed one always in, so dragging up from the
+// press works as well as down. { start, end } in minutes after midnight.
+function createRange(pressY, y, hourHeight, firstHour, lastHour) {
+  var press = slotMinute(pressY, hourHeight, firstHour, lastHour)
+  var at = slotMinute(y, hourHeight, firstHour, lastHour)
+  return at >= press ? { start: press, end: at + 15 } : { start: at, end: press + 15 }
 }
 
 // The lengths a new event can start at (the "defaultDuration" setting), as
@@ -1163,15 +1173,18 @@ function meetingLengthOptions() {
 }
 
 // A new event on dayKey: the next whole hour today, 9am on any other day.
-// startMinute, when it is a real number, is a double-clicked hour instead.
-// It runs for minutes (meetingLength), and never past the end of its day.
-function newDraft(dayKey, now, calendarRef, startMinute, minutes) {
+// startMinute, when it is a real number, is a clicked slot instead.
+// It runs for minutes (meetingLength), and never past the end of its day;
+// endMinute, from a range dragged out in the hour grid, is where it ends instead.
+function newDraft(dayKey, now, calendarRef, startMinute, minutes, endMinute) {
   var clicked = typeof startMinute === "number" && isFinite(startMinute) && startMinute >= 0
-  var start = clicked ? Math.min(23 * 60, Math.floor(startMinute))
+  var start = clicked ? Math.min(23 * 60 + 45, Math.floor(startMinute))
                       : (dayKey === keyForDate(now) ? Math.min(23 * 60, (now.getHours() + 1) * 60) : 9 * 60)
+  var dragged = clicked && typeof endMinute === "number" && isFinite(endMinute) && endMinute > start
+  var end = dragged ? Math.max(start + 15, Math.floor(endMinute)) : start + meetingLength(minutes)
   return { mode: "create", uid: "", calendar: calendarRef || "", title: "", location: "", notes: "",
            allDay: false, date: dayKey, endDate: dayKey,
-           from: clockInput(start), to: clockInput(Math.min(start + meetingLength(minutes), 23 * 60 + 59)),
+           from: clockInput(start), to: clockInput(Math.min(end, 23 * 60 + 59)),
            invite: "", series: false, recurring: false, busy: true, original: null,
            guests: [], invited: [], uninvited: [], guestText: "" }
 }
@@ -1495,7 +1508,8 @@ if (typeof module !== "undefined") {
     guestQuery: guestQuery,
     applyGuestPick: applyGuestPick,
     guestSuggestions: guestSuggestions,
-    slotStart: slotStart,
+    slotMinute: slotMinute,
+    createRange: createRange,
     newDraft: newDraft,
     meetingLength: meetingLength,
     meetingLengthOptions: meetingLengthOptions,

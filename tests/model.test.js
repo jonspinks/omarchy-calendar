@@ -7,7 +7,7 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " nextUp, dueSnoozes, reminderText, keyForDate, addDays, dueReminders, claimName," +
   " parseAddresses, guestEdit, guestRemove, guestRows, guestSummary, indexEvents," +
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
-  " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotStart," +
+  " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotMinute, createRange," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
   + " sinceText, meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, dayLayout, dateOrder, eventMark }")()
 
@@ -363,10 +363,27 @@ eq([M.meetingLength("30"), M.meetingLength(120), M.meetingLength(undefined), M.m
    "meetingLength: the setting, as stored or typed")
 eq(M.meetingLengthOptions().map(function(o) { return o.value + "=" + o.label }),
    ["15=15 min", "30=30 min", "45=45 min", "60=1 h", "90=1.5 h", "120=2 h"], "meetingLength: the dropdown's choices")
-eq([M.slotStart(0, 40, 7, 20), M.slotStart(41, 40, 7, 20), M.slotStart(40 * 12, 40, 7, 20)],
-   [420, 480, 19 * 60], "slot: the hour the pointer is in")
-eq([M.slotStart(-1, 40, 7, 20), M.slotStart(40 * 13, 40, 7, 20), M.slotStart(0, 0, 7, 20)],
-   [-1, -1, -1], "slot: outside the grid is no hour")
+eq([M.slotMinute(0, 40, 7, 20), M.slotMinute(9, 40, 7, 20), M.slotMinute(10, 40, 7, 20), M.slotMinute(41, 40, 7, 20),
+    M.slotMinute(40 * 12 + 39, 40, 7, 20)],
+   [420, 420, 435, 480, 19 * 60 + 45], "slot: the quarter hour the pointer is in")
+eq([M.slotMinute(-30, 40, 7, 20), M.slotMinute(40 * 13, 40, 7, 20), M.slotMinute(5, 0, 7, 20)],
+   [420, 19 * 60 + 45, 420], "slot: past the top or bottom stays on the first or last")
+eq(M.slotMinute(53.3 * 2, 53.3, 7, 20), 9 * 60, "slot: a grown hour")
+// A new event dragged out from a press: Google Calendar's range.
+eq(M.createRange(85, 85, 40, 7, 20), { start: 540, end: 555 }, "createRange: no drag is the pressed slot")
+eq(M.createRange(85, 142, 40, 7, 20), { start: 540, end: 645 }, "createRange: down to the slot the pointer is in")
+eq(M.createRange(85, 22, 40, 7, 20), { start: 450, end: 555 }, "createRange: up from the press keeps the pressed slot")
+eq(M.createRange(85, 9000, 40, 7, 20), { start: 540, end: 1200 }, "createRange: held to the last hour")
+eq(M.createRange(85, -500, 40, 7, 20), { start: 420, end: 555 }, "createRange: held to the first hour")
+// Created from a dragged range: its own end, not a meeting length.
+let dragged = M.newDraft("2026-10-02", new Date(2026, 9, 2, 11, 15), "Google/c", 9 * 60 + 15, 60, 10 * 60 + 45)
+eq([dragged.from, dragged.to], ["09:15", "10:45"], "create: a dragged range")
+eq(M.newDraft("2026-10-02", new Date(2026, 9, 2, 11, 15), "Google/c", 9 * 60, 60, 9 * 60).to, "10:00",
+   "create: a range that ends where it starts is the usual length")
+eq(M.newDraft("2026-10-02", new Date(2026, 9, 2, 11, 15), "Google/c", 23 * 60 + 30, 60, 24 * 60).to, "23:59",
+   "create: a range to midnight ends the same day")
+eq(M.newDraft("2026-10-02", new Date(2026, 9, 2, 11, 15), "Google/c", 23 * 60 + 45).from, "23:45",
+   "create: the last quarter hour is a start")
 
 // People to offer while an address is typed: from events already cached.
 const book = M.knownGuests({
