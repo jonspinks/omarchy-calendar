@@ -9,7 +9,7 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
   " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotMinute, createRange," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
-  + " sinceText, meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, dayLayout, dateOrder, eventMark }")()
+  + " sinceText, meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, coreHours, dayLayout, dateOrder, eventMark }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -637,6 +637,11 @@ eq([{ response: "needsAction" }, { response: "tentative" }, { response: "tentati
     { response: "organizer", busy: false }, { response: "accepted", busy: true }, { response: "organizer" },
     { response: "needsAction", declined: true }, null].map(M.eventMark),
    ["waiting", "maybe", "maybe", "free", "", "", "", ""], "eventMark")
+
+// The hours a time grid fits to its height.
+eq([M.coreHours(), M.coreHours(6, 23), M.coreHours("8", "18"), M.coreHours(9, 11), M.coreHours(-1, 20), M.coreHours(5, 25), M.coreHours(7, "x")],
+   [{ first: 7, last: 21 }, { first: 6, last: 23 }, { first: 8, last: 18 }, { first: 7, last: 21 }, { first: 7, last: 21 },
+    { first: 7, last: 21 }, { first: 7, last: 21 }], "coreHours: 07:00 to 21:00 unless set to at least four hours of the day")
 
 if (failed) { console.log(failed + " failed"); process.exit(1) }
 console.log("all passed")

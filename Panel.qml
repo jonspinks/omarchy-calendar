@@ -121,6 +121,8 @@ Panel {
   readonly property int daysCount: Model.daysCount(setting("daysCount", 4))
   // Whether the views mark unanswered invitations, maybes and free time (Model.eventMark).
   readonly property bool showMarks: setting("eventMarks", true) !== false
+  // The hours the time grids fit to their height (dayStart, dayEnd).
+  readonly property var coreHours: Model.coreHours(setting("dayStart", null), setting("dayEnd", null))
 
   function setView(v) {
     if (Model.VIEWS.indexOf(v) < 0 || v === root.viewMode) return

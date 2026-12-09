@@ -717,17 +717,16 @@ function dayLayout(events, dayKey) {
   return blocks
 }
 
-// The hours a time grid shows: at least 7am to 8pm, widened to fit any event.
-function hourRange(dayKeys, byDay) {
-  var first = 7, last = 20
-  for (var i = 0; i < dayKeys.length; i++) {
-    var blocks = dayLayout(byDay[dayKeys[i]] || [], dayKeys[i])
-    for (var j = 0; j < blocks.length; j++) {
-      first = Math.min(first, Math.floor(blocks[j].top / 60))
-      last = Math.max(last, Math.ceil(blocks[j].bottom / 60))
-    }
-  }
-  return { first: first, last: last }
+// The core hours a time grid fits to its height ("dayStart" and "dayEnd" in
+// shell.json, whole hours): 07:00 to 21:00 unless both are set and leave at
+// least four hours between them. The rest of the day is there by scrolling.
+function coreHours(start, end) {
+  var a = Number(start), b = Number(end)
+  if (start === undefined || start === null || start === "" || end === undefined || end === null || end === ""
+      || !isFinite(a) || !isFinite(b)) return { first: 7, last: 21 }
+  a = Math.round(a); b = Math.round(b)
+  if (a < 0 || b > 24 || b - a < 4) return { first: 7, last: 21 }
+  return { first: a, last: b }
 }
 
 // How an event is marked in the views, when marks are on ("eventMarks"):
@@ -1492,7 +1491,7 @@ if (typeof module !== "undefined") {
     stepAnchor: stepAnchor,
     rangeTitle: rangeTitle,
     dayLayout: dayLayout,
-    hourRange: hourRange,
+    coreHours: coreHours,
     busyLevel: busyLevel,
     reminderTimes: reminderTimes,
     dueReminders: dueReminders,
