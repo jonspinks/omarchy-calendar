@@ -437,6 +437,18 @@ Item {
       onOpenEvent: function(ev) { layout.p.openEditor(ev) }
     }
 
+    // Opening the popup, Today and its key scroll to now. Once the days and
+    // the size have settled, so the scroll is measured on the grid shown.
+    Connections {
+      target: layout.p
+      function onShowNow() {
+        Qt.callLater(function() {
+          timeGrid.now = new Date()
+          timeGrid.scrollToNow()
+        })
+      }
+    }
+
     TimeGrid {
       id: timeGrid
       visible: layout.p && layout.p.isTimeView

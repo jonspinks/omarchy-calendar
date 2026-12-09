@@ -294,5 +294,41 @@ Item {
       verify(grids.length > 0)
       for (var i = 0; i < grids.length; i++) verify(!grids[i].canCreate, "and the hours draw no new event")
     }
+
+    function hours() { return findChild(panel.view, "hoursScroller") }
+
+    function test_open_today_and_t_scroll_to_now() {
+      var h = hours()
+      verify(h !== null && h.followsNow !== undefined)
+      var steps = [
+        function() { panel.close(); panel.open() },
+        function() { panel.goToToday() },
+        function() { panel.view.textKey("t", 0) }
+      ]
+      for (var i = 0; i < steps.length; i++) {
+        h.contentY = h.contentY > 0 ? 0 : h.contentHeight - h.height
+        verify(!h.followsNow, "scrolled away by hand")
+        steps[i]()
+        tryVerify(function() { return h.followsNow }, 1000, "step " + i + " scrolls to now")
+      }
+    }
+
+    function test_short_popup_scrolls_at_minimum_hour_height() {
+      var popup = panel.view.parent.parent
+      var prevCap = popup.maxFittedHeight
+      popup.maxFittedHeight = 420
+      wait(0)
+      var h = hours()
+      var tg = h.parent
+      tryCompare(tg, "hourHeight", tg.minHourHeight, 1000)
+      verify(h.contentHeight > h.height, "short popup scrolls the 24-hour grid")
+      h.contentY = h.contentY > 0 ? 0 : h.contentHeight - h.height
+      verify(!h.followsNow, "scrolled away by hand in short popup")
+      panel.goToToday()
+      tryVerify(function() { return h.followsNow }, 1000, "Today scrolls to now in a short popup")
+      popup.maxFittedHeight = prevCap
+      wait(0)
+      verify(tg.hourHeight > tg.minHourHeight, "restored tall popup grows hours back")
+    }
   }
 }

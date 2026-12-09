@@ -780,10 +780,14 @@ Panel {
     if (followToday) root.goToToday()
   }
 
+  // Today, Today's key and opening the popup: today's day, month and week,
+  // and the time grids scrolled to now (showNow).
+  signal showNow()
   function goToToday() {
     root.viewYear = today.getFullYear()
     root.viewMonth = today.getMonth()
     root.selectedKey = root.todayKey
+    root.showNow()
   }
 
   function moveMonth(delta) {
