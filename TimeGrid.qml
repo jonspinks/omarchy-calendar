@@ -109,6 +109,10 @@ Item {
   // drew every hour half as tall as the week before.
   property int coreFirst: 7
   property int coreLast: 21
+  // The hours outside the core ones shaded, the way Outlook shades the hours
+  // outside working ones ("showWorkingHours": false in shell.json, or the
+  // Settings sheet, turns it off).
+  property bool shadeOffHours: false
   // Invitations waiting for an answer outlined, maybes striped, free time
   // faded (Model.eventMark; "eventMarks": false turns them off).
   property bool showMarks: false
@@ -523,6 +527,24 @@ Item {
           column = -1
           dragging = false
           range = null
+        }
+      }
+
+      // The hours before and after the working ones, a shade darker in every
+      // day. Under the lines and the events; it takes no presses, so clicks
+      // still reach the hour grid beneath it.
+      Repeater {
+        model: grid.shadeOffHours ? [[0, grid.coreFirst], [grid.coreLast, 24]] : []
+        Rectangle {
+          required property var modelData
+          objectName: "offHours"
+          x: grid.gutter
+          y: Math.round(modelData[0] * grid.hourHeight)
+          width: parent.width - grid.gutter
+          height: Math.round(modelData[1] * grid.hourHeight) - y
+          visible: height > 0
+          color: "black"
+          opacity: 0.14
         }
       }
 

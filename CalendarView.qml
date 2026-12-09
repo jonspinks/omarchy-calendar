@@ -412,11 +412,17 @@ PanelKeyCatcher {
         calendarRef: p.settingsOpen ? p.defaultCalendar() : ""
         duration: p.defaultDuration
         showMarks: p.showMarks
+        dayStart: p.coreHours.first
+        dayEnd: p.coreHours.last
+        showWorkingHours: p.showWorkingHours
+        use24h: p.use24h
         foreground: p.contentForeground
         fontFamily: p.contentFontFamily
         onCalendarChosen: function(ref) { p.setDefaultCalendar(ref) }
         onDurationChosen: function(minutes) { p.setDefaultDuration(minutes) }
         onShowMarksChosen: function(on) { p.setShowMarks(on) }
+        onHoursChosen: function(first, last) { p.setCoreHours(first, last) }
+        onShowWorkingHoursChosen: function(on) { p.setShowWorkingHours(on) }
         onDone: p.closeSettings()
       }
 
@@ -449,6 +455,9 @@ PanelKeyCatcher {
         days: Model.viewDays(p.viewMode, p.selectedKey, p.weekStart, p.daysCount)
         showMarks: p.showMarks
         canCreate: p.editableCalendars.length > 0
+        coreFirst: p.coreHours.first
+        coreLast: p.coreHours.last
+        shadeOffHours: p.showWorkingHours
         byDay: p.eventIndex.byDay
         todayKey: p.todayKey
         use24h: p.use24h

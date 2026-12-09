@@ -459,6 +459,7 @@ Item {
       showMarks: layout.p ? layout.p.showMarks : false
       coreFirst: layout.p ? layout.p.coreHours.first : 7
       coreLast: layout.p ? layout.p.coreHours.last : 21
+      shadeOffHours: layout.p ? layout.p.showWorkingHours : false
       byDay: layout.p ? layout.p.eventIndex.byDay : ({})
       todayKey: layout.p ? layout.p.todayKey : ""
       // The week's selected day is where New puts an event; a day view or
@@ -543,11 +544,17 @@ Item {
         calendarRef: layout.p && layout.p.settingsOpen ? layout.p.defaultCalendar() : ""
         duration: layout.p ? layout.p.defaultDuration : 60
         showMarks: layout.p ? layout.p.showMarks : true
+        dayStart: layout.p ? layout.p.coreHours.first : 7
+        dayEnd: layout.p ? layout.p.coreHours.last : 21
+        showWorkingHours: layout.p ? layout.p.showWorkingHours : true
+        use24h: layout.p ? layout.p.use24h : true
         foreground: layout.fg
         fontFamily: layout.fontName
         onCalendarChosen: function(ref) { layout.p.setDefaultCalendar(ref) }
         onDurationChosen: function(minutes) { layout.p.setDefaultDuration(minutes) }
         onShowMarksChosen: function(on) { layout.p.setShowMarks(on) }
+        onHoursChosen: function(first, last) { layout.p.setCoreHours(first, last) }
+        onShowWorkingHoursChosen: function(on) { layout.p.setShowWorkingHours(on) }
         onDone: layout.p.closeSettings()
       }
     }
