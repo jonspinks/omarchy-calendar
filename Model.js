@@ -962,6 +962,20 @@ function clockText(minutes, use24h) {
   return (h % 12 === 0 ? 12 : h % 12) + ":" + pad(m) + (h < 12 ? " am" : " pm")
 }
 
+// When an account last synced, for its alert: "today at 5:36 pm",
+// "yesterday at 17:36", "on Fri 4 Dec at 5:36 pm" (or "Fri, Dec 4"), and the
+// year too once it isn't this one. "" for no time.
+function sinceText(epochSeconds, now, use24h) {
+  if (!(epochSeconds > 0)) return ""
+  var d = new Date(epochSeconds * 1000)
+  var at = " at " + clockText(d.getHours() * 60 + d.getMinutes(), use24h)
+  var key = keyForDate(d), today = keyForDate(now)
+  if (key === today) return "today" + at
+  if (key === addDays(today, -1)) return "yesterday" + at
+  var day = WEEKDAYS_SHORT[d.getDay()] + (monthFirst() ? ", " : " ") + shortDay(key)
+  return "on " + day + (d.getFullYear() !== now.getFullYear() ? yearSuffix(d.getFullYear()) : "") + at
+}
+
 // "30 min", "1 h", "1.5 h", "2 h 20 min", "1 day".
 function lengthLabel(minutes) {
   if (!(minutes > 0)) return ""

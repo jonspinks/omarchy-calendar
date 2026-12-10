@@ -162,6 +162,24 @@ Item {
       width: rail.width
       spacing: layout.gap
 
+      // An account that needs signing in again comes before everything:
+      // until it is, its events are quietly out of date.
+      Repeater {
+        model: layout.p ? layout.p.problemAccounts : []
+
+        AccountAlert {
+          required property var modelData
+          width: railColumn.width
+          account: modelData
+          use24h: layout.p.use24h
+          now: layout.p.clockNow
+          foreground: layout.fg
+          fontFamily: layout.fontName
+          onSignIn: function(name) { layout.p.signIn(name) }
+          onRetry: layout.p.syncNow()
+        }
+      }
+
       // Next up: the one thing the panel is opened for most.
       Rectangle {
         id: nextCard
