@@ -13,6 +13,7 @@ import http.server
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -197,7 +198,11 @@ def add_google(name, client_file):
     cid, csecret = c.get("client_id"), c.get("client_secret")
     if not cid or not csecret:
         die("that is not a Google OAuth client file (want a Desktop app client)")
+    google_signin(name, cid, csecret)
 
+
+def google_signin(name, cid, csecret):
+    """The browser sign-in, for a new account or a saved one whose sign-in lapsed."""
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(24)
@@ -270,6 +275,7 @@ def add_microsoft(name, tenant, client_id):
     if "device_code" not in d:
         die("Microsoft refused to start sign-in (%s)" % token_error(d))
     print(d.get("message") or "Visit %s and enter %s" % (d["verification_uri"], d["user_code"]))
+    hand_over_code(d.get("verification_uri", ""), d.get("user_code", ""))
     interval = int(d.get("interval", 5))
     deadline = time.time() + int(d.get("expires_in", 900))
     while time.time() < deadline:
@@ -295,6 +301,21 @@ def add_microsoft(name, tenant, client_id):
     save_account({"name": name, "provider": "microsoft", "tenant": tenant, "clientId": client_id,
                   "email": me.get("userPrincipalName", "")})
     print("Added %s (%s)." % (name, me.get("userPrincipalName", "")))
+
+
+def hand_over_code(url, code):
+    """Saves a step: the code goes on the clipboard and the page opens, so
+    signing in is paste and go. Either may be missing; the message above
+    still says what to do by hand."""
+    if code and shutil.which("wl-copy"):
+        try:
+            subprocess.run(["wl-copy", "--", code], timeout=5,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print("The code is on your clipboard.")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if url.startswith("https://") and shutil.which("xdg-open"):
+        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def ms_access(a):
@@ -373,19 +394,45 @@ def add_caldav(name, url, user, what="the server"):
     print("Added %s (%s): %d calendar%s." % (name, user, len(found), "" if len(found) == 1 else "s"))
 
 
-def signin_command(a):
-    """The calendar-ctl command that signs an account in again, for the widget.
+def caldav_service(a):
+    """What a CalDAV account is, in words: Fastmail, iCloud, or just a server.
 
-    CalDAV accounts are told apart by their server, since Fastmail, iCloud
-    and the rest are all provider "caldav".
+    They are all provider "caldav", so the server's address tells them apart.
     """
-    name, prov = a["name"], a["provider"]
-    if prov != "caldav":
-        return "add-%s %s …" % ("google" if prov == "google" else "microsoft", name)
     host = (urllib.parse.urlsplit(a.get("url", "")).hostname or "").lower()
-    user = a.get("user") or a.get("email", "")
     if host == "fastmail.com" or host.endswith(".fastmail.com"):
-        return "add-fastmail %s %s" % (name, user)
+        return "Fastmail"
     if host == "icloud.com" or host.endswith(".icloud.com"):
-        return "add-icloud %s %s" % (name, user)
-    return "add-caldav %s --url %s --user %s" % (name, a.get("url", ""), user)
+        return "iCloud"
+    return "the server"
+
+
+def signin(name):
+    """Sign a saved account in again, with what was saved when it was added:
+    the tenant and app for Microsoft, the OAuth client for Google, the server
+    and user name for CalDAV. Nothing to look up or retype but the sign-in."""
+    a = account(name)
+    prov = a["provider"]
+    if prov == "microsoft":
+        print("Signing %s (%s) in to Microsoft 365 again.\n" % (name, a.get("email", "")))
+        add_microsoft(name, a["tenant"], a["clientId"])
+    elif prov == "google":
+        try:
+            csecret = secret_load(name).get("client_secret")
+        except AuthError:
+            csecret = None
+        if not csecret:
+            die("the Google client secret for %s isn't in the keyring any more; add it again with\n"
+                "  calendar-ctl add-google %s <client_secret.json>" % (name, name))
+        print("Signing %s (%s) in to Google again.\n" % (name, a.get("email", "")))
+        google_signin(name, a["clientId"], csecret)
+    elif prov == "caldav":
+        print("Signing %s (%s) in again: a new app password is needed.\n" % (name, a.get("user", "")))
+        add_caldav(name, a["url"], a.get("user") or a.get("email", ""), what=caldav_service(a))
+    else:
+        die("%s is a %s account, which this version can't sign in" % (name, prov))
+
+
+def signin_command(a):
+    """The calendar-ctl command that signs an account in again, for the widget."""
+    return "signin %s" % a["name"]

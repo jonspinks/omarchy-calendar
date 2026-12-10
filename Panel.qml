@@ -193,6 +193,7 @@ Panel {
     try {
       root.eventData = JSON.parse(text)
       root.eventIndex = Model.indexEvents(root.eventData, root.use24h)
+      root.noticeSignins(root.eventIndex.accounts)
     } catch (e) {
       // A half-written file can't happen (the sync renames into place), so a
       // parse error means a damaged cache: keep what is on screen.
@@ -458,6 +459,45 @@ Panel {
     root.close()
   }
 
+  // Signs an account in again, in a terminal: Microsoft's device code (put
+  // on the clipboard, with the page opened), Google's browser sign-in, or a
+  // CalDAV app password. calendar-ctl syncs after, and the alert goes.
+  function signinCommand(name) {
+    // Account names are only ever letters, digits, '-', '_' and '.' (calendar-ctl
+    // check_name); the launcher runs its argument through bash.
+    if (!/^[A-Za-z0-9._-]+$/.test(String(name || ""))) return ""
+    return root.pluginDir + "/scripts/calendar-ctl signin " + name
+  }
+
+  function signIn(name) {
+    var cmd = root.signinCommand(name)
+    if (!cmd) return
+    termProc.command = ["omarchy-launch-floating-terminal-with-presentation", cmd]
+    termProc.running = true
+    root.close()
+  }
+
+  // A lapsed sign-in also gets a notification, so it's seen without opening
+  // the panel: once per lapse (keyed on the account's last good sync), from
+  // one copy of the widget however many monitors there are.
+  function noticeSignins(accounts) {
+    for (var i = 0; i < accounts.length; i++) {
+      var a = accounts[i]
+      if (a.status !== "signin" || !root.signinCommand(a.name)) continue
+      root.claim("signin:" + a.name + ":" + (a.lastSync || 0), (function(acc) {
+        return function() {
+          var p = Qt.createQmlObject('import Quickshell.Io; Process {}', root)
+          p.exited.connect(function() { p.destroy() })
+          p.command = ["omarchy-notification-send", "-g", "󰌾", "-u", "critical", "--sticky", "--app-name", "Datebook",
+                       acc.name + " calendar: sign in again",
+                       "Its events have stopped updating. Click to sign in.",
+                       "--exec", "omarchy-launch-floating-terminal-with-presentation", root.signinCommand(acc.name)]
+          p.running = true
+        }
+      })(a))
+    }
+  }
+
   function selectDay(cell) {
     root.selectedKey = cell.key
     // Clicking a leading or trailing day from a neighbouring month goes there.
@@ -537,13 +577,18 @@ Panel {
   property real claimsPrunedAt: 0
 
   function claimAndNotify(r) {
+    root.claim(r.id, function() { root.notify(r) })
+  }
+
+  // Runs then() in the one copy of the widget that claims id first.
+  function claim(id, then) {
     var p = Qt.createQmlObject('import Quickshell.Io; Process {}', root)
     p.exited.connect(function(code) {
-      if (code === 0) root.notify(r)
+      if (code === 0) then()
       p.destroy()
     })
     // Paths go in as arguments, never into the script text.
-    p.command = ["sh", "-c", 'mkdir -p -m 700 "$1" && mkdir -m 700 "$1/$2"', "claim", root.claimDir, Model.claimName(r.id)]
+    p.command = ["sh", "-c", 'mkdir -p -m 700 "$1" && mkdir -m 700 "$1/$2"', "claim", root.claimDir, Model.claimName(id)]
     p.running = true
     if (Date.now() - root.claimsPrunedAt > 3600000) {
       root.claimsPrunedAt = Date.now()
@@ -1679,18 +1724,16 @@ Panel {
               Repeater {
                 model: root.problemAccounts
 
-                Text {
+                AccountAlert {
                   required property var modelData
                   width: agenda.width
-                  wrapMode: Text.WordWrap
-                  textFormat: Text.PlainText
-                  text: modelData.name + ": " + (modelData.status === "signin"
-                    ? "sign-in needed (calendar-ctl " + (modelData.signin || "add-… " + modelData.name) + ")"
-                    : modelData.status === "offline" ? "offline, showing the last copy"
-                    : "couldn't sync" + (modelData.error ? " (" + modelData.error + ")" : ""))
-                  color: Color.urgent
-                  font.family: root.contentFontFamily
-                  font.pixelSize: Style.font.bodySmall
+                  account: modelData
+                  use24h: root.use24h
+                  now: root.clockNow
+                  foreground: root.contentForeground
+                  fontFamily: root.contentFontFamily
+                  onSignIn: function(name) { root.signIn(name) }
+                  onRetry: root.syncNow()
                 }
               }
 

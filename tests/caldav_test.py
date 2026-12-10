@@ -526,20 +526,38 @@ class Syncing(unittest.TestCase):
         self.assertEqual(set(e) - {"alsoIn", "href", "recurrenceId"}, set(_google_shape()))
         self.assertTrue(os.path.exists(os.path.join(self.dir, "events.json")))
 
-    def test_signin_hint_names_the_service(self):
+    def test_signin_hint_is_one_runnable_command(self):
         cmd = lambda **a: caldav.auth.signin_command(dict({"name": "N", "provider": "caldav"}, **a))
-        self.assertEqual(cmd(url="https://caldav.fastmail.com/dav/calendars/user/me@fastmail.com/", user="me@fastmail.com"),
-                         "add-fastmail N me@fastmail.com")
-        self.assertEqual(cmd(url="https://p42-caldav.icloud.com/1234/calendars/", user="me@icloud.com"),
-                         "add-icloud N me@icloud.com")
-        self.assertEqual(cmd(url="https://dav.example.com/cal/", user="me"),
-                         "add-caldav N --url https://dav.example.com/cal/ --user me")
-        self.assertEqual(cmd(url="https://notfastmail.com/", user="me"),
-                         "add-caldav N --url https://notfastmail.com/ --user me")
-        self.assertEqual(caldav.auth.signin_command({"name": "W", "provider": "microsoft"}), "add-microsoft W …")
+        self.assertEqual(cmd(url="https://dav.example.com/cal/", user="me"), "signin N")
+        self.assertEqual(caldav.auth.signin_command({"name": "W", "provider": "microsoft"}), "signin W")
         with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)):
             out = sync.publish([self.account], {"F": self.run_sync("c1", [MEETING])})
-        self.assertTrue(out["accounts"][0]["signin"].startswith("add-caldav F "))
+        self.assertEqual(out["accounts"][0]["signin"], "signin F")
+
+    def test_caldav_service_names_the_host(self):
+        svc = lambda url: caldav.auth.caldav_service({"url": url})
+        self.assertEqual(svc("https://caldav.fastmail.com/dav/calendars/user/me@fastmail.com/"), "Fastmail")
+        self.assertEqual(svc("https://p42-caldav.icloud.com/1234/calendars/"), "iCloud")
+        self.assertEqual(svc("https://dav.example.com/cal/"), "the server")
+        self.assertEqual(svc("https://notfastmail.com/"), "the server")
+
+    def test_signin_reuses_the_saved_account(self):
+        accounts = [{"name": "W", "provider": "microsoft", "tenant": "t1", "clientId": "c1", "email": "w@x"},
+                    {"name": "G", "provider": "google", "clientId": "gc", "email": "g@x"},
+                    {"name": "F", "provider": "caldav", "url": "https://caldav.fastmail.com/dav/x/", "user": "f@x"}]
+        auth = caldav.auth
+        with mock.patch.object(auth, "load_accounts", return_value=accounts), \
+             mock.patch.object(auth, "add_microsoft") as ms, \
+             mock.patch.object(auth, "google_signin") as gs, \
+             mock.patch.object(auth, "add_caldav") as cd, \
+             mock.patch.object(auth, "secret_load", return_value={"refresh_token": "r", "client_secret": "s"}), \
+             mock.patch("builtins.print"):
+            auth.signin("W")
+            auth.signin("G")
+            auth.signin("F")
+        ms.assert_called_once_with("W", "t1", "c1")
+        gs.assert_called_once_with("G", "gc", "s")
+        cd.assert_called_once_with("F", "https://caldav.fastmail.com/dav/x/", "f@x", what="Fastmail")
 
     def test_a_broken_event_is_skipped(self):
         bad = ["BEGIN:VEVENT\nUID:bad\nDTSTART:2026-10-03\nEND:VEVENT"]

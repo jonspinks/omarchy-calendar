@@ -9,7 +9,7 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
   " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotStart," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
-  + " meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, dayLayout, dateOrder }")()
+  + " sinceText, meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, dayLayout, dateOrder }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -412,6 +412,14 @@ eq(M.parseMeetingLinks("x".repeat(17000) + "\nKept https://meet.example/kept"), 
 
 // The time picker and moving an event's start.
 eq([M.timeSlots(15).length, M.timeSlots(15)[1], M.timeSlots(15, 550).indexOf(550), M.timeSlots(15, 540).length], [96, 15, 37, 96], "timeSlots: 15-minute steps, keeps an odd time")
+{
+  const now = new Date(2026, 11, 9, 20, 30)
+  const at = (y, mo, d, h, mi) => new Date(y, mo, d, h, mi).getTime() / 1000
+  eq([M.sinceText(at(2026, 11, 9, 17, 36), now, false), M.sinceText(at(2026, 11, 8, 17, 36), now, true),
+      M.sinceText(at(2026, 11, 4, 17, 36), now, false), M.sinceText(at(2025, 11, 30, 9, 5), now, true),
+      M.sinceText(0, now, true), M.sinceText(undefined, now, true)],
+     ["today at 5:36 pm", "yesterday at 17:36", "on Fri 4 Dec at 5:36 pm", "on Tue 30 Dec 2025 at 09:05", "", ""], "sinceText")
+}
 eq([M.clockText(870, true), M.clockText(870, false), M.clockText(0, false), M.clockText(720, false), M.clockText(-1, true)], ["14:30", "2:30 pm", "12:00 am", "12:00 pm", ""], "clockText")
 eq([30, 60, 90, 140, 1440, 2880].map(M.lengthLabel), ["30 min", "1 h", "1.5 h", "2 h 20 min", "1 day", "2 days"], "lengthLabel")
 const moveEv = { allDay: false, date: "2026-11-12", endDate: "2026-11-12", from: "09:00", to: "10:30" }

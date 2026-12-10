@@ -107,6 +107,13 @@ at microsoft.com/devicelogin. Fastmail and iCloud ask for an app password. The n
 labelled in the calendar. Refresh tokens and passwords go in the GNOME
 keyring (`secret-tool`), never on disk.
 
+When a sign-in lapses (a work account's multi-factor sign-in expiring, a
+password revoked), the calendar says so at the top of the panel, with a
+**Sign in** button, and sends one notification you can click. Either runs
+`calendar-ctl signin <name>`, which signs the account in again with the
+details it was added with. For Microsoft, the code goes on your clipboard
+and the sign-in page opens. Then it syncs.
+
 ### Fastmail, iCloud and other CalDAV servers
 
 Fastmail signs in with an app password, not your real one: Fastmail
