@@ -111,8 +111,9 @@ When a sign-in lapses (a work account's multi-factor sign-in expiring, a
 password revoked), the calendar says so at the top of the panel, with a
 **Sign in** button, and sends one notification you can click. Either runs
 `calendar-ctl signin <name>`, which signs the account in again with the
-details it was added with. For Microsoft, the code goes on your clipboard
-and the sign-in page opens. Then it syncs.
+details it was added with. For Microsoft, it shows the code and puts it
+on your clipboard, then opens the sign-in page when you press Enter. Then
+it syncs.
 
 ### Fastmail, iCloud and other CalDAV servers
 
