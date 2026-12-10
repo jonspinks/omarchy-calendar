@@ -274,8 +274,7 @@ def add_microsoft(name, tenant, client_id):
     d = post_form(ms_base(tenant) + "/devicecode", {"client_id": client_id, "scope": MS_SCOPES})
     if "device_code" not in d:
         die("Microsoft refused to start sign-in (%s)" % token_error(d))
-    print(d.get("message") or "Visit %s and enter %s" % (d["verification_uri"], d["user_code"]))
-    hand_over_code(d.get("verification_uri", ""), d.get("user_code", ""))
+    hand_over_code(d.get("verification_uri", ""), d.get("user_code", ""), d.get("message", ""))
     interval = int(d.get("interval", 5))
     deadline = time.time() + int(d.get("expires_in", 900))
     while time.time() < deadline:
@@ -303,19 +302,33 @@ def add_microsoft(name, tenant, client_id):
     print("Added %s (%s)." % (name, me.get("userPrincipalName", "")))
 
 
-def hand_over_code(url, code):
-    """Saves a step: the code goes on the clipboard and the page opens, so
-    signing in is paste and go. Either may be missing; the message above
-    still says what to do by hand."""
+def hand_over_code(url, code, message=""):
+    """Shows the code where it can't be missed, puts it on the clipboard,
+    and opens the page only when you press Enter: a browser that opens at
+    once covers the terminal before you've read that there's a code to paste.
+    Without a terminal (or a clipboard), it says what to do by hand."""
+    copied = False
     if code and shutil.which("wl-copy"):
         try:
-            subprocess.run(["wl-copy", "--", code], timeout=5,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            print("The code is on your clipboard.")
+            copied = subprocess.run(["wl-copy", "--", code], timeout=5,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
         except (OSError, subprocess.SubprocessError):
             pass
-    if url.startswith("https://") and shutil.which("xdg-open"):
-        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not (code and url):
+        print(message or "Microsoft sent no sign-in code.")
+        return
+    print("  Your sign-in code:\n\n      %s\n" % code)
+    print("  %s" % ("It's on your clipboard: paste it (Ctrl+V) on the page, then pick the account."
+                    if copied else "Type it on the page, then pick the account."))
+    if not (sys.stdin.isatty() and url.startswith("https://") and shutil.which("xdg-open")):
+        print("  The page: %s\n" % url)
+        return
+    try:
+        input("\n  Press Enter to open %s " % url)
+    except EOFError:
+        return
+    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print("\n  Waiting for you to finish signing in…")
 
 
 def ms_access(a):

@@ -4,6 +4,7 @@
 
 Every reply here is made up; nothing talks to a server.
 """
+import io
 import os
 import shutil
 import sys
@@ -540,6 +541,35 @@ class Syncing(unittest.TestCase):
         self.assertEqual(svc("https://p42-caldav.icloud.com/1234/calendars/"), "iCloud")
         self.assertEqual(svc("https://dav.example.com/cal/"), "the server")
         self.assertEqual(svc("https://notfastmail.com/"), "the server")
+
+    def test_device_code_is_shown_before_the_page_opens(self):
+        auth = caldav.auth
+        out = io.StringIO()
+        with mock.patch.object(auth.subprocess, "run") as run, \
+             mock.patch.object(auth.subprocess, "Popen") as popen, \
+             mock.patch.object(auth.shutil, "which", return_value="/usr/bin/x"), \
+             mock.patch.object(auth.sys.stdin, "isatty", return_value=True), \
+             mock.patch("builtins.input", side_effect=lambda prompt: self.assertFalse(popen.called)) as ask, \
+             mock.patch("sys.stdout", out):
+            run.return_value.returncode = 0
+            auth.hand_over_code("https://microsoft.com/devicelogin", "ABCD1234")
+        self.assertIn("ABCD1234", out.getvalue())
+        self.assertIn("clipboard", out.getvalue())
+        ask.assert_called_once()
+        popen.assert_called_once()
+        self.assertEqual(run.call_args[0][0], ["wl-copy", "--", "ABCD1234"])
+
+    def test_device_code_without_a_terminal_opens_nothing(self):
+        auth = caldav.auth
+        out = io.StringIO()
+        with mock.patch.object(auth.subprocess, "run") as run, \
+             mock.patch.object(auth.subprocess, "Popen") as popen, \
+             mock.patch.object(auth.sys.stdin, "isatty", return_value=False), \
+             mock.patch("sys.stdout", out):
+            run.return_value.returncode = 0
+            auth.hand_over_code("https://microsoft.com/devicelogin", "ABCD1234")
+        popen.assert_not_called()
+        self.assertIn("https://microsoft.com/devicelogin", out.getvalue())
 
     def test_signin_reuses_the_saved_account(self):
         accounts = [{"name": "W", "provider": "microsoft", "tenant": "t1", "clientId": "c1", "email": "w@x"},
