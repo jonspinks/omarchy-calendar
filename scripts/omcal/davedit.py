@@ -26,6 +26,7 @@ or None when it's gone, for edit.py to put into the local copy.
 """
 
 import copy
+import urllib.error
 import urllib.parse
 import uuid
 from datetime import datetime, timezone
@@ -378,8 +379,13 @@ def _guests(b, me, invite, uninvite, strict):
 # ------------------------------------------------------------------ move
 
 # What a server says when it won't MOVE between its calendars (no MOVE at all,
-# not across collections, a destination it won't take): edit.move then copies.
+# not across collections, a destination it won't take). Even then the move is
+# only given up after both calendars have been read (see _settle): a gateway
+# can answer 502 for a MOVE the server behind it carried out.
 MOVE_REFUSED = {400, 403, 405, 409, 415, 501, 502}
+
+# Network failures after the request may have gone out: as unclear as a 5xx.
+_NETWORK = (urllib.error.URLError, TimeoutError, ConnectionError, OSError)
 
 
 def move(a, session, e, target):
@@ -392,7 +398,10 @@ def move(a, session, e, target):
     copy's ETag, and never over a resource already at the destination.
 
     Returns (href, text, etag) as the new calendar now holds it, or None when
-    the server won't move it (nothing has changed on the server then).
+    the server won't move it and nothing has changed on the server: then, and
+    only then, edit.move may copy and delete instead. Any answer other than
+    success is checked against both calendars first (_settle), since a refusal
+    from a gateway doesn't prove the server behind it did nothing.
     """
     _check(e)
     name = e["href"].rstrip("/").rsplit("/", 1)[-1]
@@ -406,9 +415,9 @@ def move(a, session, e, target):
     try:
         session.send("MOVE", e["href"], None, headers)
     except auth.HttpError as err:
-        if err.code in MOVE_REFUSED:
-            return None
-        raise
+        return _settle(session, e, dest, target, refused=err.code in MOVE_REFUSED)
+    except _NETWORK:
+        return _settle(session, e, dest, target, refused=False)
     except auth.Conflict:
         # 412 is also Overwrite: F meeting a file of the same name in the
         # target calendar (RFC 4918 9.9.4), which no sync would clear.
@@ -420,6 +429,43 @@ def move(a, session, e, target):
                         % (target.get("name") or "that calendar"))
     doc, etag = _read(session, dest)
     return dest, doc.text(), etag
+
+
+def _where(session, href):
+    """("here", etag) or ("gone", "") for a resource; ("unknown", "") when
+    the server can't say (any other error, or no answer)."""
+    try:
+        _, headers, _ = session.send("GET", href)
+        return "here", headers.get("etag", "")
+    except auth.HttpError as e:
+        return ("gone", "") if e.code in (404, 410) else ("unknown", "")
+    except _NETWORK:
+        return "unknown", ""
+
+
+def _settle(session, e, dest, target, refused):
+    """After a MOVE that didn't plainly succeed: what actually happened.
+
+    Moved (the source gone, the destination there): the destination, as move
+    returns it. Nothing done (the source there with the ETag it had, the
+    destination absent) and the answer was a refusal: None, so the copy and
+    delete may go ahead. Anything else (unclear answers, or calendars that
+    don't add up) stops here: a copy now could leave two events, and send
+    their guests a second invitation.
+    """
+    unclear = EditError("the server didn't say whether %s moved to %s; sync and try again"
+                        % (e.get("title") or "the event", target.get("name") or "the other calendar"))
+    source, etag = _where(session, e["href"])
+    there, _ = _where(session, dest)
+    if source == "gone" and there == "here":
+        doc, etag = _read(session, dest)
+        return dest, doc.text(), etag
+    if source == "here" and there == "gone":
+        if e.get("etag") and not _same(etag, e["etag"]):
+            raise auth.Conflict("the event was changed elsewhere; sync and try again")
+        if refused:
+            return None
+    raise unclear
 
 
 # ---------------------------------------------------------------- delete

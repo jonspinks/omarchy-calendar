@@ -155,6 +155,7 @@ class Server(caldav.Session):
         self.etag_on_put = True   # a server that alters what it stores sends none
         self.race = False         # someone else writes between our GET and PUT
         self.refuse_move = 0      # the status a server without MOVE answers it with
+        self.move_then = None     # moves the file, then answers with this (an HttpError code, or an exception)
 
     def send(self, method, url, body=None, headers=None):
         headers = dict(headers or {})
@@ -183,6 +184,10 @@ class Server(caldav.Session):
             if dest in self.files and headers.get("Overwrite") == "F":
                 raise auth.Conflict("the event was changed elsewhere; sync and try again")
             self.files[dest] = self.files.pop(url)   # the file itself, byte for byte
+            if isinstance(self.move_then, int):
+                raise auth.HttpError("caldav.example.com", self.move_then)
+            if self.move_then:
+                raise self.move_then
             return 201, {}, b""
         raise AssertionError(method)
 
@@ -612,6 +617,11 @@ class Move(Case):
         st["calendars"]["home"] = dict(self.HOME_CAL, cursor="3:h1")
         sync.write_private(self.state_path(), st)
 
+    def again(self):
+        """A fresh server and cache, for the next case in a loop."""
+        self.tearDown()
+        self.setUp()
+
     def test_within_an_account_the_file_itself_moves(self):
         before = self.server.text("single.ics")
         uid = edit.move("F/work/single-1@example.com", "F/home")
@@ -640,6 +650,60 @@ class Move(Case):
         with self.assertRaisesRegex(edit.EditError, "already holds an event stored under this one's name"):
             edit.move("F/work/single-1@example.com", "F/home")
         self.assertIn(HOME + "work/single.ics", self.server.files)
+
+    def test_a_gateway_error_after_the_move_is_a_move(self):
+        # A proxy answers 502 (or the connection drops) though the server moved
+        # it: no copy, so no second event and no second invitation.
+        import urllib.error
+        for i, after in enumerate((502, 504, urllib.error.URLError("reset"))):
+            if i:
+                self.again()
+            self.server.move_then = after
+            uid = edit.move("F/work/single-1@example.com", "F/home")
+            self.assertEqual(uid, "F/home/single-1@example.com", after)
+            self.assertEqual([c[0] for c in self.server.writes()], ["MOVE"], after)
+            self.assertEqual(sorted(self.server.files), sorted([HOME + "home/single.ics", HOME + "work/invite.ics",
+                                                               HOME + "work/invite-series.ics", HOME + "work/series.ics"]))
+            self.assertEqual(self.state()[uid]["calendar"], "home")
+
+    def test_an_unclear_answer_that_moved_nothing_stops(self):
+        # 503, or no answer at all: nothing moved, but nothing proves it won't,
+        # so no copy either. Trying again later is safe.
+        import urllib.error
+        for i, refusal in enumerate((503, 500)):
+            if i:
+                self.again()
+            self.server.refuse_move = refusal
+            with self.assertRaisesRegex(edit.EditError, "didn't say whether"):
+                edit.move("F/work/single-1@example.com", "F/home")
+            self.assertEqual([c[0] for c in self.server.writes()], ["MOVE"])
+            self.assertIn("F/work/single-1@example.com", self.state())
+        self.again()
+        real = self.server.send
+        def drop(method, url, body=None, headers=None):
+            if method == "MOVE":
+                self.server.calls.append((method, url, dict(headers or {}), None))
+                raise urllib.error.URLError("timed out")
+            return real(method, url, body, headers)
+        self.server.send = drop
+        with self.assertRaisesRegex(edit.EditError, "didn't say whether"):
+            edit.move("F/work/single-1@example.com", "F/home")
+        self.assertEqual([c[0] for c in self.server.writes()], ["MOVE"])
+
+    def test_a_refusal_with_the_event_changed_meanwhile_is_a_conflict(self):
+        self.server.refuse_move = 405
+        real = self.server.send
+        def changed(method, url, body=None, headers=None):
+            out = real(method, url, body, headers) if method != "MOVE" else None
+            if method == "MOVE":
+                self.server.calls.append((method, url, dict(headers or {}), None))
+                self.server._store(url, self.server.files[url][0])   # someone else's edit lands
+                raise auth.HttpError("caldav.example.com", 405)
+            return out
+        self.server.send = changed
+        with self.assertRaises(auth.Conflict):
+            edit.move("F/work/single-1@example.com", "F/home")
+        self.assertEqual([c[0] for c in self.server.writes()], ["MOVE"])
 
     def test_a_server_without_move_gets_a_copy_and_a_delete(self):
         self.server.refuse_move = 405
