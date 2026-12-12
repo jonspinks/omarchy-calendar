@@ -742,6 +742,17 @@ class Move(Case):
         self.assertTrue(uid.startswith("F/home/") and uid.endswith("@omacal"))
         self.assertNotIn(HOME + "work/single.ics", self.server.files)
 
+    def test_fallback_move_conflict_leaves_no_copy(self):
+        # Server refuses MOVE and another client changed the event since the editor opened it:
+        # must abort before PUT so no duplicate copy is left in the target calendar.
+        self.server.refuse_move = 405
+        self.server.files[HOME + "work/single.ics"] = (self.server.files[HOME + "work/single.ics"][0], '"2"')
+        with self.assertRaisesRegex(auth.Conflict, "close it and open it again"):
+            edit.move("F/work/single-1@example.com", "F/home", etag='"1"')
+        self.assertEqual([c[0] for c in self.server.writes()], ["MOVE"])
+        self.assertIn(HOME + "work/single.ics", self.server.files)
+        self.assertEqual([k for k in self.server.files if k.startswith(HOME + "home/")], [])
+
 
 # ------------------------------------------------------------------ delete
 
@@ -803,6 +814,27 @@ class Delete(Case):
         [(method, url, _, _)] = self.server.writes()
         self.assertEqual((method, url), ("DELETE", HOME + "work/series.ics"))
         self.assertFalse(any(e.get("seriesId") == "standup@example.com" for e in self.state().values()))
+
+    def test_deleting_an_event_already_gone_removes_it_locally(self):
+        del self.server.files[HOME + "work/single.ics"]
+        edit.delete("F/work/single-1@example.com")
+        self.assertNotIn("F/work/single-1@example.com", self.state())
+        self.assertNotIn("F/work/single-1@example.com", self.published())
+
+    def test_opened_etag_blocks_overwrite_after_a_sync_refreshed_state(self):
+        # Phone changed the event on the server (etag "2"), and a background sync
+        # already wrote "2" into state-*.json while the editor still held "1".
+        self.server._store(HOME + "work/single.ics", self.server.text("single.ics").replace("Planning", "Phone edit"))
+        st = self.state(whole=True)
+        st["events"]["F/work/single-1@example.com"]["etag"] = '"2"'
+        sync.write_private(self.state_path(), st)
+        with self.assertRaisesRegex(auth.Conflict, "changed elsewhere"):
+            edit.update("F/work/single-1@example.com", title="Desktop edit", etag='"1"')
+        self.assertEqual(self.server.writes(), [])
+        self.assertIn("SUMMARY:Phone edit", self.server.text("single.ics"))
+        with self.assertRaisesRegex(auth.Conflict, "changed elsewhere"):
+            edit.delete("F/work/single-1@example.com", etag='"1"')
+        self.assertIn(HOME + "work/single.ics", self.server.files)
 
 
 # -------------------------------------------------------------- the wire
