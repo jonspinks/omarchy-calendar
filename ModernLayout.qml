@@ -24,6 +24,7 @@ Item {
 
   function rememberDraft() { sheetEditor.remember() }
   function resumeDraft() { sheetEditor.resume() }
+  function collectDraft() { return sheetEditor.draft ? sheetEditor.collect() : null }
 
   readonly property string title: {
     if (!p) return ""

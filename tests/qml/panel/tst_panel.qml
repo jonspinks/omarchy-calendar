@@ -95,5 +95,70 @@ Item {
       verify(!panel.editingLife)
       panel.setLayout(true)
     }
+
+    function test_a_rail_toggle_leaves_the_editor_open() {
+      panel.openEditor(row("2026-11-30", "Work/main/a"))
+      wait(0)
+      titleField().text = "Standup, moved"
+      panel.toggleCalendar(panel.eventIndex.calendarList.filter(function(c) { return c.id === "family" })[0])
+      verify(writer().running)
+      compare(writer().command.slice(1), ["hide", "Work", "family"])
+      writer().finish(0, "")
+      verify(panel.editorOpen, "the hide landed and the editor is still open")
+      compare(titleField().text, "Standup, moved", "with the change in it")
+    }
+
+    function test_save_still_closes_the_editor() {
+      panel.openEditor(row("2026-11-30", "Work/main/a"))
+      wait(0)
+      titleField().text = "Standup, renamed"
+      panel.saveDraft(panel.view.collectDraft())
+      compare(writer().command.slice(1, 5), ["update", "Work/main/a", "--title", "Standup, renamed"])
+      writer().finish(0, "")
+      verify(!panel.editorOpen)
+    }
+
+    function test_new_keeps_a_changed_new_event() {
+      panel.newEvent("2026-12-01", 600)
+      wait(0)
+      var d = panel.draft
+      titleField().text = "Half typed"
+      panel.newEvent()
+      verify(panel.draft === d, "the first one stays")
+      compare(titleField().text, "Half typed")
+      verify(panel.editorError !== "", "and the editor says why")
+    }
+
+    function test_new_replaces_an_untouched_one() {
+      panel.newEvent("2026-12-01", 600)
+      wait(0)
+      panel.newEvent("2026-12-02", 840)
+      compare(panel.draft.date, "2026-12-02", "nothing typed, nothing to keep")
+      compare(panel.editorError, "")
+    }
+
+    function test_next_up_keeps_a_changed_edit() {
+      panel.openEditor(row("2026-11-30", "Work/main/a"))
+      wait(0)
+      titleField().text = "Standup, changed"
+      panel.openEditor(row("2026-11-30", "Work/main/b"))
+      compare(panel.draftEvent.uid, "Work/main/a", "the edit stays open")
+      compare(titleField().text, "Standup, changed")
+      panel.openSettings()
+      verify(!panel.settingsOpen, "Settings waits too")
+      verify(panel.editorOpen)
+    }
+
+    function test_compact_takes_the_changes_with_it() {
+      panel.openEditor(row("2026-11-30", "Work/main/a"))
+      wait(0)
+      titleField().text = "Standup, carried"
+      panel.setLayout(false)
+      wait(0)
+      verify(!panel.modern)
+      verify(panel.editorOpen, "still open, in the compact layout")
+      compare(panel.draft.title, "Standup, carried")
+      compare(titleField().text, "Standup, carried", "the compact editor shows it")
+    }
   }
 }
