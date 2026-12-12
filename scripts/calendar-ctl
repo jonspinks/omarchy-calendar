@@ -60,7 +60,7 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from omcal.auth import *  # noqa: E402,F401,F403
-from omcal.auth import AuthError, HttpError  # noqa: E402
+from omcal.auth import AuthError, Conflict, HttpError  # noqa: E402
 
 # -------------------------------------------------------------- commands
 
@@ -204,7 +204,7 @@ def event_options(args, cmd):
     dash, so a title from anywhere can't turn into an option."""
     opt, it = {}, iter(args)
     names = {"--title": "title", "--start": "start", "--end": "end", "--location": "location",
-             "--notes": "notes", "--calendar": "calendar"}
+             "--notes": "notes", "--calendar": "calendar", "--etag": "etag"}
     for x in it:
         if x in names:
             v = next(it, None)
@@ -279,27 +279,33 @@ def main(argv):
             if opt.pop("uninvite", None):
                 die("--uninvite is for update")
             opt.pop("series", None)
+            opt.pop("etag", None)
             if opt.pop("calendar", None):
                 die("--calendar is for update; create takes the calendar first")
             print(edit.create(args[0], **opt))
         else:
             target = opt.pop("calendar", None)
+            etag = opt.pop("etag", None)
             if opt.pop("notes", None) is not None:
                 die("--notes is for create")
             if target and opt.get("series"):
                 die("a whole series can't be moved to another calendar")
             uid = args[0]
             if opt or not target:
-                edit.update(uid, **opt)
+                edit.update(uid, etag=etag, **opt)
+                etag = None   # update saved the server's new etag locally
             if target:
-                uid = edit.move(uid, target)
+                uid = edit.move(uid, target, etag=etag)
             print(uid if target else "Saved.")
         sync.main(["sync", "--quiet"])
     elif cmd == "guests" and len(args) == 1:
         cmd_guests(args[0])
-    elif cmd == "delete" and len(args) in (1, 2) and args[1:] in ([], ["--series"]):
+    elif cmd == "delete" and args:
         from omcal import edit, sync
-        edit.delete(args[0], series=bool(args[1:]))
+        opt = event_options(args[1:], cmd)
+        if set(opt) - {"series", "etag"}:
+            die("usage: see calendar-ctl --help")
+        edit.delete(args[0], series=bool(opt.get("series")), etag=opt.get("etag"))
         print("Deleted.")
         sync.main(["sync", "--quiet"])
     elif cmd == "remove" and len(args) == 1:
@@ -310,8 +316,25 @@ def main(argv):
         die("usage: see calendar-ctl --help")
 
 
-if __name__ == "__main__":
+WRITE_COMMANDS = {"respond", "create", "update", "delete"}
+
+
+def run(argv):
     try:
-        main(sys.argv)
-    except (AuthError, HttpError, RuntimeError) as e:
+        main(argv)
+    except (Conflict, HttpError) as e:
+        # After a refused write (412/404), bring the local copy up to date so
+        # the widget shows the server's version at once instead of waiting.
+        if len(argv) >= 2 and argv[1] in WRITE_COMMANDS and (isinstance(e, Conflict) or e.code in (404, 410)):
+            try:
+                from omcal import sync
+                sync.main(["sync", "--quiet"])
+            except Exception:
+                pass
         die(str(e))
+    except (AuthError, RuntimeError) as e:
+        die(str(e))
+
+
+if __name__ == "__main__":
+    run(sys.argv)

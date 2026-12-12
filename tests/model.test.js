@@ -103,6 +103,14 @@ eq(M.draftArgs(e).args.slice(2), ["--title", "New", "--free", "--start", "2026-0
                                   "--end", "2026-09-28 23:15", "--timed"], "edit: move one, and free")
 const ad = M.eventDraft(Object.assign({}, ev, { start: "2026-10-05", end: "2026-10-07" }))
 eq([ad.allDay, ad.date, ad.endDate], [true, "2026-10-05", "2026-10-06"], "edit: all-day shows its last day")
+const tagged = M.eventDraft(Object.assign({}, ev, { etag: '"v1"' }))
+eq(M.draftArgs(tagged).args, [], "edit: etag alone doesn't look like a change")
+tagged.title = "Renamed"
+eq(M.draftArgs(tagged).args, ["update", "P/c/1", "--title", "Renamed", "--etag", '"v1"'],
+   "edit: passes the etag the editor opened")
+const draggedTagged = M.dragArgs(Object.assign({}, ev, { etag: '"v1"' }),
+                                 Date.parse("2026-09-28T15:00:00Z"), Date.parse("2026-09-28T16:00:00Z"))
+eq(draggedTagged.args.slice(-2), ["--etag", '"v1"'], "drag: passes the etag the block carried")
 
 // Next up.
 const now = new Date(2026, 8, 28, 9, 50), k = M.keyForDate(now)

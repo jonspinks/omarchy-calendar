@@ -447,6 +447,7 @@ function indexEvents(data, use24h) {
         // CalDAV server may not): without it there is nobody to answer.
         scheduling: scheduling[e.account] !== false,
         busy: e.busy !== false,
+        etag: e.etag || "",
         guests: e.guests || [], guestTotal: e.guestTotal || 0, guestsHidden: !!e.guestsHidden
       })
     }
@@ -1038,7 +1039,7 @@ function moveStart(d, newDate, newFrom) {
 // A draft from an agenda/grid row (see indexEvents).
 function eventDraft(ev) {
   var d = {
-    mode: "edit", uid: ev.uid, calendar: ev.account + "/" + ev.calendar,
+    mode: "edit", uid: ev.uid, calendar: ev.account + "/" + ev.calendar, etag: ev.etag || "",
     title: ev.title === "(no title)" ? "" : ev.title, location: ev.location || "",
     allDay: String(ev.start).length === 10, invite: "", series: false, recurring: !!ev.recurring,
     busy: ev.busy !== false, guests: ev.guests || [], invited: [], uninvited: [], guestText: ""
@@ -1266,6 +1267,7 @@ function draftArgs(d) {
   }
   if (args.length === 2) return { args: [] }   // nothing changed
   if (d.series) args.push("--series")
+  if (d.etag) args.push("--etag", d.etag)
   return { args: args }
 }
 

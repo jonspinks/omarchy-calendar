@@ -49,7 +49,7 @@ def _read(session, href):
         _, headers, raw = session.send("GET", href)
     except auth.HttpError as e:
         if e.code in (404, 410):
-            raise auth.Conflict("the event is no longer on the server; sync and try again")
+            raise auth.Conflict("the event is no longer on the server; close it to see the latest")
         raise
     try:
         return icalwrite.Doc(raw.decode("utf-8")), headers.get("etag", "")
@@ -75,7 +75,7 @@ def _same(a, b):
 def _unchanged(etag, e):
     """Stop if the server's copy isn't the one the local copy was made from."""
     if not _same(etag, e.get("etag")):
-        raise auth.Conflict("the event was changed elsewhere; sync and try again")
+        raise auth.Conflict(auth.CONFLICT_MSG)
 
 
 def _put(session, href, text, guard):
@@ -430,7 +430,7 @@ def move(a, session, e, target):
         try:
             session.send("GET", dest)
         except auth.HttpError:
-            raise auth.Conflict("the event was changed elsewhere; sync and try again")
+            raise auth.Conflict(auth.CONFLICT_MSG)
         raise EditError("%s already holds an event stored under this one's name, so it can't move there"
                         % (target.get("name") or "that calendar"))
     doc, etag = _read(session, dest)
@@ -468,7 +468,7 @@ def _settle(session, e, dest, target, refused):
         return dest, doc.text(), etag
     if source == "here" and there == "gone":
         if e.get("etag") and not _same(etag, e["etag"]):
-            raise auth.Conflict("the event was changed elsewhere; sync and try again")
+            raise auth.Conflict(auth.CONFLICT_MSG)
         if refused:
             return None
     raise unclear
@@ -486,7 +486,11 @@ def delete(a, session, e, series):
     if series:
         _delete(session, e["href"], e.get("etag", ""), mine)
         return None
-    doc, etag = _read(session, e["href"])
+    try:
+        doc, etag = _read(session, e["href"])
+    except auth.Conflict:
+        # Already gone on the server (404/410): remove it locally, as series=True does.
+        return None
     _unchanged(etag, e)
     e = _as_occurrence(doc, e)
     if not e.get("recurrenceId"):

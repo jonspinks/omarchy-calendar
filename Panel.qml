@@ -173,7 +173,10 @@ Panel {
   }
 
   function removeDraftEvent(series) {
-    root.runWrite(root.draftEvent.uid, ["delete", root.draftEvent.uid].concat(series ? ["--series"] : []), true)
+    var args = ["delete", root.draftEvent.uid]
+    if (series) args.push("--series")
+    if (root.draftEvent && root.draftEvent.etag) args.push("--etag", root.draftEvent.etag)
+    root.runWrite(root.draftEvent.uid, args, true)
   }
 
   function respondFromEditor(answer, series) {

@@ -258,13 +258,15 @@ def create(ref, title, start, end=None, all_day=False, location="", invite=(), b
     return new["uid"]
 
 
-def delete(uid, series=False):
+def delete(uid, series=False, etag=None):
     """Delete an event (guests get a cancellation), or its whole series.
 
     Deleting an invitation you didn't organise only takes it off your
     calendar; decline it instead to tell the organiser.
     """
     a, path, st, e, eid = locate(uid)
+    if etag:
+        e = dict(e, etag=etag)
     if not (st.get("calendars") or {}).get(e["calendar"], {}).get("editable"):
         raise EditError("this calendar is read-only")
     if series and not e.get("seriesId"):
@@ -278,12 +280,16 @@ def delete(uid, series=False):
     # Only this copy's own etag guards it; a series master has its own, which
     # the local copy doesn't hold, so a series delete goes unguarded.
     guard = {} if series or not e.get("etag") else {"If-Match": e["etag"]}
-    if a["provider"] == "google":
-        auth.send_json("DELETE", GOOGLE + "/calendars/%s/events/%s?sendUpdates=all" % (q(e["calendar"]), q(target)),
-                       tok, None, guard)
-    else:
-        auth.send_json("DELETE", GRAPH + "/me/calendars/%s/events/%s" % (q(e["calendar"]), q(target)),
-                       tok, None, guard)
+    try:
+        if a["provider"] == "google":
+            auth.send_json("DELETE", GOOGLE + "/calendars/%s/events/%s?sendUpdates=all" % (q(e["calendar"]), q(target)),
+                           tok, None, guard)
+        else:
+            auth.send_json("DELETE", GRAPH + "/me/calendars/%s/events/%s" % (q(e["calendar"]), q(target)),
+                           tok, None, guard)
+    except auth.HttpError as err:
+        if err.code not in (404, 410):
+            raise
     with sync.locked():
         st = sync.read_json(path, {"events": {}})
         st["events"] = {u: x for u, x in st.get("events", {}).items()
@@ -329,11 +335,12 @@ def _add(account, event):
 # ------------------------------------------------------------------ edit
 
 def update(uid, title=None, start=None, end=None, all_day=None, location=None, series=False, busy=None,
-           invite=(), uninvite=()):
+           invite=(), uninvite=(), etag=None):
     """Change an event's title, times, place, free/busy or guests; None leaves a field as it is.
 
-    Guarded by the local copy's etag: if the event changed anywhere else since
-    the last sync, nothing is written and Conflict says so. With series, the
+    Guarded by the local copy's etag (or the caller's `etag`, the version the
+    editor opened): if the event changed anywhere else since the event was
+    read, nothing is written and Conflict says so. With series, the
     title and place change for every occurrence; times can only be moved one
     occurrence at a time (a series' own start is its first occurrence, not
     this one, so moving it from here would shift every date by surprise).
@@ -345,6 +352,8 @@ def update(uid, title=None, start=None, end=None, all_day=None, location=None, s
     """
     from datetime import timedelta
     a, path, st, e, eid = locate(uid)
+    if etag:
+        e = dict(e, etag=etag)
     if not e.get("editable"):
         raise EditError("you can't change this event: it isn't yours, or the calendar is read-only")
     series = bool(series and e.get("seriesId"))
@@ -397,7 +406,7 @@ def update(uid, title=None, start=None, end=None, all_day=None, location=None, s
     _saved(a, e, cal, ev or {}, series, local, "attendees" in body)
 
 
-def move(uid, ref):
+def move(uid, ref, etag=None):
     """Move an event you organise to another calendar. Returns its new uid.
 
     Within one Google account it is Google's own move, and within one CalDAV
@@ -410,6 +419,8 @@ def move(uid, ref):
     stays where it is, since a series can't be copied faithfully.
     """
     a, path, st, e, eid = locate(uid)
+    if etag:
+        e = dict(e, etag=etag)
     ta, tcal = calendar_of(ref)
     if ta["name"] == a["name"] and tcal["id"] == e["calendar"]:
         return uid
@@ -449,10 +460,11 @@ def move(uid, ref):
     invite = [g["email"] for g in guests
               if g.get("email") and not g.get("me") and not g.get("organizer") and not g.get("room")
               and schedules(ta) and e.get("organizer")]
+    checked = _check_source_etag(a, e, eid)
     notes = e.get("notes")
     if a["provider"] == "microsoft" and notes is None:
-        ev = auth.send_json("GET", GRAPH + "/me/calendars/%s/events/%s?$select=body" % (q(e["calendar"]), q(eid)),
-                            token(a), None, {"Prefer": 'outlook.body-content-type="text"'})
+        ev = checked or auth.send_json("GET", GRAPH + "/me/calendars/%s/events/%s?$select=body" % (q(e["calendar"]), q(eid)),
+                                       token(a), None, {"Prefer": 'outlook.body-content-type="text"'})
         from .model import plain_notes
         notes = plain_notes(((ev or {}).get("body") or {}).get("content") or "")
     start = e["start"] if e["allDay"] else e["start"].replace("Z", "+00:00")
@@ -460,11 +472,44 @@ def move(uid, ref):
     new_uid = create(ref, e.get("title") or "", start, end, e["allDay"], e.get("location") or "",
                      invite, e.get("busy", True), notes or "")
     try:
-        delete(uid)
+        delete(uid, etag=e.get("etag"))
     except Exception as err:
         raise EditError("it is now in %s too, but the original couldn't be deleted (%s); delete it by hand"
                         % (tcal.get("name") or tcal["id"], err))
     return new_uid
+
+
+def _check_source_etag(a, e, eid):
+    """Verify the source event's ETag on the server before a copy+delete move
+    so a conflict aborts before creating a duplicate in the target calendar."""
+    want = e.get("etag")
+    if not want:
+        return None
+    tok = token(a)
+    if a["provider"] == "caldav":
+        from . import davedit
+        davedit._check(e)
+        _, cur = davedit._read(tok, e["href"])
+        davedit._unchanged(cur, e)
+        return None
+    try:
+        if a["provider"] == "google":
+            ev = auth.send_json("GET", GOOGLE + "/calendars/%s/events/%s?fields=etag"
+                                % (q(e["calendar"]), q(eid)), tok, None)
+            cur = (ev or {}).get("etag", "")
+        else:
+            sel = "body" if e.get("notes") is None else "id"
+            hdrs = {"Prefer": 'outlook.body-content-type="text"'} if sel == "body" else None
+            ev = auth.send_json("GET", GRAPH + "/me/calendars/%s/events/%s?$select=%s"
+                                % (q(e["calendar"]), q(eid), sel), tok, None, hdrs)
+            cur = (ev or {}).get("@odata.etag", "")
+    except auth.HttpError as err:
+        if err.code in (404, 410):
+            raise auth.Conflict("the event is no longer on the server; close it to see the latest")
+        raise
+    if _version(cur) != _version(want):
+        raise auth.Conflict(auth.CONFLICT_MSG)
+    return ev
 
 
 def _saved(a, e, cal, ev, series, local, guests_changed):
@@ -596,7 +641,7 @@ def _write_guests(a, e, target, tok, invite, uninvite, fields, guard):
             organizer = ((cur.get("organizer") or {}).get("emailAddress") or {}).get("address")
             etag = cur.get("@odata.etag", "")
         if fields and guard and _version(guard["If-Match"]) != _version(etag):
-            raise auth.Conflict("the event was changed elsewhere; sync and try again")
+            raise auth.Conflict(auth.CONFLICT_MSG)
         body = dict(fields, attendees=merge_guests(a["provider"], cur.get("attendees") or [], invite, uninvite,
                                                    me, (organizer or "").lower()))
         try:

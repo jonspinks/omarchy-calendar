@@ -130,7 +130,7 @@ class Session:
                 raise auth.AuthError("%s refused the saved password (a revoked app password?)" % host)
             if e.code == 412:
                 e.close()
-                raise auth.Conflict("the event was changed elsewhere; sync and try again")
+                raise auth.Conflict(auth.CONFLICT_MSG)
             raise auth.HttpError(host, e.code, auth.error_text(e))
 
 

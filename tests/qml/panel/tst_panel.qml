@@ -61,6 +61,26 @@ Item {
       wait(0)
     }
 
+    function test_delete_from_the_editor_carries_the_opened_etag() {
+      // The version the editor opened guards the delete, as it does a save:
+      // a sync while the editor is open mustn't let it delete a newer one.
+      var d = Sample.data()
+      d.events[0].etag = '"v1"'
+      panel.ingest(JSON.stringify(d))
+      wait(0)
+      panel.openEditor(row("2026-11-30", "Work/main/a"))
+      wait(0)
+      panel.removeDraftEvent(false)
+      verify(writer().running)
+      compare(writer().command.slice(1), ["delete", "Work/main/a", "--etag", '"v1"'])
+      writer().finish(0, "")
+      panel.openEditor(row("2026-11-30", "Work/main/a"))
+      wait(0)
+      panel.removeDraftEvent(true)
+      compare(writer().command.slice(1), ["delete", "Work/main/a", "--series", "--etag", '"v1"'])
+      writer().finish(0, "")
+    }
+
     function test_loads_the_week() {
       verify(panel.opened)
       compare(panel.viewMode, "week")

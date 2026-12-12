@@ -35,6 +35,7 @@ class Move(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.calls = []
+        self.remote_etag = '"1"'
         self.patches = [mock.patch.object(sync, "CACHE", self.dir),
                         mock.patch.object(sync, "LOCK", os.path.join(self.dir, "lock")),
                         mock.patch.object(auth, "load_accounts", return_value=[GOOGLE, MS]),
@@ -62,6 +63,8 @@ class Move(unittest.TestCase):
 
     def send(self, method, url, tok, body, headers=None):
         self.calls.append((method, url, body))
+        if method == "GET" and "googleapis.com" in url:
+            return {"etag": self.remote_etag}
         if "/move?" in url:
             return {"id": "ev1", "summary": "Plan", "etag": '"2"', "status": "confirmed",
                     "organizer": {"email": "me@example.com", "self": True},
@@ -88,8 +91,8 @@ class Move(unittest.TestCase):
         self.write("P", GCALS, [event("P", "primary", "ev1", guests=guests, guestTotal=3)])
         uid = edit.move("P/primary/ev1", "E/cal")
         self.assertEqual(uid, "E/cal/new1")
-        (m1, u1, b1), (m2, u2, _) = self.calls
-        self.assertEqual((m1, m2), ("POST", "DELETE"))
+        (m0, _, _), (m1, u1, b1), (m2, u2, _) = self.calls
+        self.assertEqual((m0, m1, m2), ("GET", "POST", "DELETE"))
         self.assertIn("/me/calendars/cal/events", u1)
         self.assertEqual(b1["subject"], "Plan")
         self.assertEqual(b1["location"], {"displayName": "Room 4"})
@@ -113,7 +116,16 @@ class Move(unittest.TestCase):
                 mock.patch.object(edit, "create", return_value="R/main/x") as create:
             self.assertEqual(edit.move("P/primary/ev1", "R/main"), "R/main/x")
         self.assertEqual(create.call_args[0][6], [])   # invite
-        self.assertEqual([c[0] for c in self.calls], ["DELETE"])
+        self.assertEqual([c[0] for c in self.calls], ["GET", "DELETE"])
+
+    def test_copy_delete_move_checks_etag_before_creating_copy(self):
+        self.remote_etag = '"2"'
+        with self.assertRaisesRegex(auth.Conflict, "close it and open it again"):
+            edit.move("P/primary/ev1", "E/cal", etag='"1"')
+        # Stopped at the pre-check GET: never created a copy or deleted the original.
+        self.assertEqual([c[0] for c in self.calls], ["GET"])
+        self.assertIn("P/primary/ev1", self.state("P"))
+        self.assertEqual(self.state("E"), {})
 
     def test_same_calendar_does_nothing(self):
         self.assertEqual(edit.move("P/primary/ev1", "P/primary"), "P/primary/ev1")
