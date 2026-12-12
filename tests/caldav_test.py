@@ -557,7 +557,9 @@ class Syncing(unittest.TestCase):
         self.assertIn("clipboard", out.getvalue())
         ask.assert_called_once()
         popen.assert_called_once()
-        self.assertEqual(run.call_args[0][0], ["wl-copy", "--", "ABCD1234"])
+        # The code goes in on stdin: a command line is readable by every local account.
+        self.assertEqual(run.call_args[0][0], ["wl-copy"])
+        self.assertEqual(run.call_args[1]["input"], "ABCD1234")
 
     def test_device_code_without_a_terminal_opens_nothing(self):
         auth = caldav.auth
@@ -570,6 +572,52 @@ class Syncing(unittest.TestCase):
             auth.hand_over_code("https://microsoft.com/devicelogin", "ABCD1234")
         popen.assert_not_called()
         self.assertIn("https://microsoft.com/devicelogin", out.getvalue())
+
+    def _ms_signin(self, upn, expect):
+        auth = caldav.auth
+        replies = [{"device_code": "d", "user_code": "C", "verification_uri": "https://microsoft.com/devicelogin",
+                    "interval": 0, "expires_in": 60},
+                   {"access_token": "a", "refresh_token": "r"}]
+        with mock.patch.object(auth, "post_form", side_effect=replies), \
+             mock.patch.object(auth, "get_json", return_value={"userPrincipalName": upn}), \
+             mock.patch.object(auth, "hand_over_code"), \
+             mock.patch.object(auth.time, "sleep"), \
+             mock.patch.object(auth, "secret_store") as store, \
+             mock.patch.object(auth, "save_account") as save, \
+             mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err:
+            try:
+                auth.add_microsoft("W", "t1", "c1", expect=expect)
+                code = 0
+            except SystemExit as e:
+                code = e.code
+        return code, store, save, err.getvalue()
+
+    def test_signing_in_again_as_someone_else_saves_nothing(self):
+        code, store, save, err = self._ms_signin("other@x", "w@x")
+        self.assertEqual(code, 1)
+        store.assert_not_called()
+        save.assert_not_called()
+        self.assertIn("other@x", err)
+        self.assertIn("w@x", err)
+
+    def test_signing_in_again_as_the_same_account_saves(self):
+        code, store, save, _ = self._ms_signin("W@X", "w@x")
+        self.assertEqual(code, 0)
+        store.assert_called_once_with("W", {"refresh_token": "r"})
+        save.assert_called_once()
+
+    def test_google_sign_in_as_someone_else_saves_nothing(self):
+        auth = caldav.auth
+        with mock.patch.object(auth, "get_json", return_value={"email": "other@example.com"}), \
+             mock.patch.object(auth, "secret_store") as store, \
+             mock.patch.object(auth, "save_account") as save, \
+             mock.patch("sys.stderr", io.StringIO()):
+            with self.assertRaises(SystemExit):
+                auth.same_account("G", "g@example.com", auth.get_json("u", "t").get("email"))
+        store.assert_not_called()
+        save.assert_not_called()
+        # Adding an account (no saved address yet) takes whoever signs in.
+        auth.same_account("G", "", "anyone@example.com")
 
     def test_signin_reuses_the_saved_account(self):
         accounts = [{"name": "W", "provider": "microsoft", "tenant": "t1", "clientId": "c1", "email": "w@x"},
@@ -585,8 +633,8 @@ class Syncing(unittest.TestCase):
             auth.signin("W")
             auth.signin("G")
             auth.signin("F")
-        ms.assert_called_once_with("W", "t1", "c1")
-        gs.assert_called_once_with("G", "gc", "s")
+        ms.assert_called_once_with("W", "t1", "c1", expect="w@x")
+        gs.assert_called_once_with("G", "gc", "s", expect="g@x")
         cd.assert_called_once_with("F", "https://caldav.fastmail.com/dav/x/", "f@x", what="Fastmail")
 
     def test_a_broken_event_is_skipped(self):

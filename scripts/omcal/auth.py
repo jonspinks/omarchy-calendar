@@ -201,8 +201,11 @@ def add_google(name, client_file):
     google_signin(name, cid, csecret)
 
 
-def google_signin(name, cid, csecret):
-    """The browser sign-in, for a new account or a saved one whose sign-in lapsed."""
+def google_signin(name, cid, csecret, expect=""):
+    """The browser sign-in, for a new account or a saved one whose sign-in lapsed.
+
+    expect: the address a saved account was added with. Signing in again as
+    anyone else stops before anything is stored (see same_account)."""
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(24)
@@ -248,8 +251,9 @@ def google_signin(name, cid, csecret):
         "code_verifier": verifier, "redirect_uri": redirect, "grant_type": "authorization_code"})
     if "refresh_token" not in t:
         die("Google gave no refresh token (%s)" % token_error(t))
-    secret_store(name, {"refresh_token": t["refresh_token"], "client_secret": csecret})
     who = get_json("https://openidconnect.googleapis.com/v1/userinfo", t["access_token"]).get("email", "")
+    same_account(name, expect, who)
+    secret_store(name, {"refresh_token": t["refresh_token"], "client_secret": csecret})
     save_account({"name": name, "provider": "google", "clientId": cid, "email": who})
     print("Added %s (%s)." % (name, who))
 
@@ -269,7 +273,8 @@ def ms_base(tenant):
     return "https://login.microsoftonline.com/%s/oauth2/v2.0" % urllib.parse.quote(tenant, safe="")
 
 
-def add_microsoft(name, tenant, client_id):
+def add_microsoft(name, tenant, client_id, expect=""):
+    """Device-code sign-in. expect: as for google_signin."""
     check_name(name)
     d = post_form(ms_base(tenant) + "/devicecode", {"client_id": client_id, "scope": MS_SCOPES})
     if "device_code" not in d:
@@ -295,11 +300,23 @@ def add_microsoft(name, tenant, client_id):
         die("the sign-in code expired; run the command again")
     if "refresh_token" not in t:
         die("Microsoft gave no refresh token: is offline_access granted?")
-    secret_store(name, {"refresh_token": t["refresh_token"]})
     me = get_json("https://graph.microsoft.com/v1.0/me?$select=userPrincipalName", t["access_token"])
+    same_account(name, expect, me.get("userPrincipalName", ""))
+    secret_store(name, {"refresh_token": t["refresh_token"]})
     save_account({"name": name, "provider": "microsoft", "tenant": tenant, "clientId": client_id,
                   "email": me.get("userPrincipalName", "")})
     print("Added %s (%s)." % (name, me.get("userPrincipalName", "")))
+
+
+def same_account(name, expect, who):
+    """Signing a saved account in again must be the same person: the device
+    code page and Google's chooser both offer every account the browser
+    knows, and saving another one's token under this name would quietly
+    swap whose calendar it is. Checked before the keyring or the config is
+    touched, so a mismatch leaves the old (lapsed) sign-in as it was."""
+    if expect and (who or "").strip().lower() != expect.strip().lower():
+        die("that sign-in was %s, but %s is %s. Nothing was saved; run it again and\n"
+            "pick %s." % (who or "an account with no address", name, expect, expect))
 
 
 def hand_over_code(url, code, message=""):
@@ -310,7 +327,9 @@ def hand_over_code(url, code, message=""):
     copied = False
     if code and shutil.which("wl-copy"):
         try:
-            copied = subprocess.run(["wl-copy", "--", code], timeout=5,
+            # On stdin, never in the arguments: another local account can
+            # read any process's command line while it runs.
+            copied = subprocess.run(["wl-copy"], input=code, text=True, timeout=5,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
         except (OSError, subprocess.SubprocessError):
             pass
@@ -428,7 +447,7 @@ def signin(name):
     prov = a["provider"]
     if prov == "microsoft":
         print("Signing %s (%s) in to Microsoft 365 again.\n" % (name, a.get("email", "")))
-        add_microsoft(name, a["tenant"], a["clientId"])
+        add_microsoft(name, a["tenant"], a["clientId"], expect=a.get("email", ""))
     elif prov == "google":
         try:
             csecret = secret_load(name).get("client_secret")
@@ -438,7 +457,7 @@ def signin(name):
             die("the Google client secret for %s isn't in the keyring any more; add it again with\n"
                 "  calendar-ctl add-google %s <client_secret.json>" % (name, name))
         print("Signing %s (%s) in to Google again.\n" % (name, a.get("email", "")))
-        google_signin(name, a["clientId"], csecret)
+        google_signin(name, a["clientId"], csecret, expect=a.get("email", ""))
     elif prov == "caldav":
         print("Signing %s (%s) in again: a new app password is needed.\n" % (name, a.get("user", "")))
         add_caldav(name, a["url"], a.get("user") or a.get("email", ""), what=caldav_service(a))
