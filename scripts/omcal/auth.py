@@ -201,11 +201,12 @@ def add_google(name, client_file):
     google_signin(name, cid, csecret)
 
 
-def google_signin(name, cid, csecret, expect=""):
+def google_signin(name, cid, csecret, expect=None):
     """The browser sign-in, for a new account or a saved one whose sign-in lapsed.
 
-    expect: the address a saved account was added with. Signing in again as
-    anyone else stops before anything is stored (see same_account)."""
+    expect: None for a new account, else the address the saved account was
+    added with; signing in again as anyone else stops before anything is
+    stored (see same_account)."""
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(24)
@@ -273,7 +274,7 @@ def ms_base(tenant):
     return "https://login.microsoftonline.com/%s/oauth2/v2.0" % urllib.parse.quote(tenant, safe="")
 
 
-def add_microsoft(name, tenant, client_id, expect=""):
+def add_microsoft(name, tenant, client_id, expect=None):
     """Device-code sign-in. expect: as for google_signin."""
     check_name(name)
     d = post_form(ms_base(tenant) + "/devicecode", {"client_id": client_id, "scope": MS_SCOPES})
@@ -309,14 +310,45 @@ def add_microsoft(name, tenant, client_id, expect=""):
 
 
 def same_account(name, expect, who):
-    """Signing a saved account in again must be the same person: the device
-    code page and Google's chooser both offer every account the browser
-    knows, and saving another one's token under this name would quietly
-    swap whose calendar it is. Checked before the keyring or the config is
-    touched, so a mismatch leaves the old (lapsed) sign-in as it was."""
-    if expect and (who or "").strip().lower() != expect.strip().lower():
+    """Whose sign-in this is, checked before the keyring or the config is
+    touched, so a failure leaves any old (lapsed) sign-in as it was.
+
+    expect is None for a new account, else the address the saved account was
+    added with. Either way the provider must say who signed in: a record
+    without an address could never be checked again. Signing a saved account
+    in again must be that same person: the device-code page and Google's
+    chooser offer every account the browser knows, and saving another one's
+    token under this name would quietly swap whose calendar it is. A saved
+    account with no address can't be checked, so it is refused."""
+    who = (who or "").strip()
+    if not who:
+        die("the sign-in didn't say which account it was, so nothing was saved.")
+    if expect is None:
+        return
+    if not (expect or "").strip():
+        die(no_identity(name))
+    if who.lower() != expect.strip().lower():
         die("that sign-in was %s, but %s is %s. Nothing was saved; run it again and\n"
-            "pick %s." % (who or "an account with no address", name, expect, expect))
+            "pick %s." % (who, name, expect, expect))
+
+
+def no_identity(name, provider=""):
+    add = {"microsoft": "add-microsoft %s --tenant <tenant-id> --client-id <app-id>",
+           "google": "add-google %s <client_secret.json>"}.get(provider, "add-... %s")
+    return ("%s was saved without the address it belongs to, so a new sign-in can't be\n"
+            "checked against it. Remove it and add it again:\n"
+            "  calendar-ctl remove %s\n"
+            "  calendar-ctl " + add) % (name, name, name)
+
+
+def check_new(name):
+    """Adding an account never replaces one: signing a saved account in again
+    is `signin`, which checks it is the same account."""
+    check_name(name)
+    if any(a["name"] == name for a in load_accounts()):
+        die("%s is already added. To sign it in again: calendar-ctl signin %s\n"
+            "To use another account under that name, remove it first: calendar-ctl remove %s"
+            % (name, name, name))
 
 
 def hand_over_code(url, code, message=""):
@@ -445,9 +477,11 @@ def signin(name):
     and user name for CalDAV. Nothing to look up or retype but the sign-in."""
     a = account(name)
     prov = a["provider"]
+    if prov in ("microsoft", "google") and not (a.get("email") or "").strip():
+        die(no_identity(name, prov))
     if prov == "microsoft":
         print("Signing %s (%s) in to Microsoft 365 again.\n" % (name, a.get("email", "")))
-        add_microsoft(name, a["tenant"], a["clientId"], expect=a.get("email", ""))
+        add_microsoft(name, a["tenant"], a["clientId"], expect=a["email"])
     elif prov == "google":
         try:
             csecret = secret_load(name).get("client_secret")
@@ -457,7 +491,7 @@ def signin(name):
             die("the Google client secret for %s isn't in the keyring any more; add it again with\n"
                 "  calendar-ctl add-google %s <client_secret.json>" % (name, name))
         print("Signing %s (%s) in to Google again.\n" % (name, a.get("email", "")))
-        google_signin(name, a["clientId"], csecret, expect=a.get("email", ""))
+        google_signin(name, a["clientId"], csecret, expect=a["email"])
     elif prov == "caldav":
         print("Signing %s (%s) in again: a new app password is needed.\n" % (name, a.get("user", "")))
         add_caldav(name, a["url"], a.get("user") or a.get("email", ""), what=caldav_service(a))
