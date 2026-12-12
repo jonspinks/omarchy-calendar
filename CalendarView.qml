@@ -30,6 +30,13 @@ PanelKeyCatcher {
     else classicEditor.resume()
   }
 
+  // The open event as its editor has it now, typed changes and all; null
+  // with no editor open here.
+  function collectDraft() {
+    if (p.modern) return modernLayout.collectDraft()
+    return classicEditor.draft ? classicEditor.collect() : null
+  }
+
   function editLife(born, span) {
     bornField.text = born
     expectancyField.text = span

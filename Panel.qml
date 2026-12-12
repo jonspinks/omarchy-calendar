@@ -150,7 +150,12 @@ Panel {
 
   function setLayout(expanded) {
     if (expanded === root.modern) return
-    if (root.editorOpen && !writeProc.running) root.closeEditor()
+    // An event with changes goes with the layout, as typed; the other
+    // layout's editor loads it. One without changes closes.
+    if (root.editorOpen && !writeProc.running) {
+      if (root.draftHasChanges()) root.draft = root.view.collectDraft()
+      else root.closeEditor()
+    }
     if (!expanded) root.showSelectedMonth()
     persistSettings({ layout: expanded ? "modern" : "classic" })
   }
@@ -168,11 +173,11 @@ Panel {
   }
 
   function removeDraftEvent(series) {
-    root.runWrite(root.draftEvent.uid, ["delete", root.draftEvent.uid].concat(series ? ["--series"] : []))
+    root.runWrite(root.draftEvent.uid, ["delete", root.draftEvent.uid].concat(series ? ["--series"] : []), true)
   }
 
   function respondFromEditor(answer, series) {
-    root.runWrite(root.draftEvent.uid, ["respond", root.draftEvent.uid, answer].concat(series ? ["--series"] : []))
+    root.runWrite(root.draftEvent.uid, ["respond", root.draftEvent.uid, answer].concat(series ? ["--series"] : []), true)
   }
 
   // From the year: the month, on today if it's in it, else on its first day.
@@ -235,13 +240,16 @@ Panel {
     root.runWrite(ev.uid, out.args)
   }
 
-  // A write from the editor closes it when it lands; a failure is said in the
-  // editor if it is open, and in a notification otherwise.
-  function runWrite(uid, args) {
+  // A write from the editor (fromEditor: its Save, Delete or an answer) closes
+  // it when it lands; a failure is said in the editor if it is open, and in a
+  // notification otherwise. Any other write leaves the editor as it is: a
+  // calendar shown or hidden in the rail while an event is open used to
+  // close it, and the changes with it, once the write landed.
+  function runWrite(uid, args, fromEditor) {
     if (writeProc.running || !args.length) return
     root.writingUid = uid || "new"
     root.editorError = ""
-    writeProc.fromEditor = root.editorOpen
+    writeProc.fromEditor = fromEditor === true
     writeProc.command = [root.pluginDir + "/scripts/calendar-ctl"].concat(args)
     writeProc.running = true
   }
@@ -311,6 +319,7 @@ Panel {
 
   function openEditor(ev) {
     if (!ev || !ev.uid) return
+    if (root.keepChangedDraft()) return
     root.settingsOpen = false
     root.editorError = ""
     root.draftEvent = ev
@@ -333,6 +342,7 @@ Panel {
   }
 
   function newEvent(dayKey, minutes) {
+    if (root.keepChangedDraft()) return
     root.settingsOpen = false
     root.editorError = ""
     root.draftEvent = null
@@ -373,7 +383,27 @@ Panel {
     var out = Model.draftArgs(d)
     if (out.error) { root.editorError = out.error; return }
     if (!out.args.length) { root.closeEditor(); return }
-    root.runWrite(d.uid, out.args)
+    root.runWrite(d.uid, out.args, true)
+  }
+
+  // Whether the open editor holds anything not saved: a new event that
+  // differs from how it started, or an edit Save would send.
+  function draftHasChanges() {
+    if (!root.draft) return false
+    var d = (root.view && root.view.collectDraft()) || root.draft
+    if (d.mode === "create") return !Model.draftUnchanged(root.createBaseline, Model.draftSnapshot(d))
+    var out = Model.draftArgs(d)
+    return !!out.error || out.args.length > 0
+  }
+
+  // New, the Next Up card, another event or Settings while the editor has
+  // changes in it: the changes stay, and the editor says why nothing else
+  // opened. They used to be replaced without a word.
+  function keepChangedDraft() {
+    if (!root.editorOpen || !root.draftHasChanges()) return false
+    root.editorError = "Save or cancel this event first."
+    Qt.callLater(root.resumeCreateFocus)
+    return true
   }
 
   Process { id: failProc }
@@ -388,7 +418,7 @@ Panel {
 
   function openSettings() {
     if (root.editorOpen) {
-      if (writeProc.running) return
+      if (writeProc.running || root.keepChangedDraft()) return
       root.closeEditor()
     }
     root.settingsOpen = true
