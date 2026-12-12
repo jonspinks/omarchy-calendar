@@ -617,7 +617,82 @@ class Syncing(unittest.TestCase):
         store.assert_not_called()
         save.assert_not_called()
         # Adding an account (no saved address yet) takes whoever signs in.
-        auth.same_account("G", "", "anyone@example.com")
+        auth.same_account("G", None, "anyone@example.com")
+
+    def test_a_new_account_takes_whoever_signs_in(self):
+        code, store, save, _ = self._ms_signin("new@x", None)
+        self.assertEqual(code, 0)
+        store.assert_called_once()
+        self.assertEqual(save.call_args[0][0]["email"], "new@x")
+
+    def test_a_new_account_with_no_address_saves_nothing(self):
+        # A record without an address could never be checked when it is signed in again.
+        for upn in ("", None, "  "):
+            code, store, save, _ = self._ms_signin(upn, None)
+            self.assertEqual(code, 1)
+            store.assert_not_called()
+            save.assert_not_called()
+
+    def test_signing_in_again_with_no_saved_address_saves_nothing(self):
+        # Even if the up-front check in signin() were skipped, a blank saved
+        # address is not the "new account" case: nothing is stored.
+        for expect in ("", "  "):
+            code, store, save, err = self._ms_signin("anyone@x", expect)
+            self.assertEqual(code, 1)
+            store.assert_not_called()
+            save.assert_not_called()
+            self.assertIn("calendar-ctl remove W", err)
+
+    def test_a_blank_legacy_record_cant_be_signed_in_again(self):
+        # Saved by an older add when the provider gave no address: "email"
+        # empty or missing. signin refuses before any sign-in starts.
+        auth = caldav.auth
+        for prov, extra in (("microsoft", {"tenant": "t1", "clientId": "c1"}),
+                            ("google", {"clientId": "gc"})):
+            for blank in ({"email": ""}, {}):
+                entry = dict({"name": "B", "provider": prov}, **extra, **blank)
+                with mock.patch.object(auth, "load_accounts", return_value=[entry]), \
+                     mock.patch.object(auth, "add_microsoft") as ms, \
+                     mock.patch.object(auth, "google_signin") as gs, \
+                     mock.patch.object(auth, "secret_load", return_value={"client_secret": "s"}), \
+                     mock.patch.object(auth, "secret_store") as store, \
+                     mock.patch.object(auth, "save_account") as save, \
+                     mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err:
+                    with self.assertRaises(SystemExit):
+                        auth.signin("B")
+                ms.assert_not_called()
+                gs.assert_not_called()
+                store.assert_not_called()
+                save.assert_not_called()
+                self.assertIn("calendar-ctl add-" + prov + " B", err.getvalue())
+
+    def test_adding_a_name_already_saved_replaces_nothing(self):
+        # First-time setup is separate: adding never overwrites a saved
+        # account; signing it in again is `signin`, which checks the identity.
+        from importlib.machinery import SourceFileLoader
+        import importlib.util
+        loader = SourceFileLoader("calendar_ctl", os.path.join(os.path.dirname(__file__), "..", "scripts",
+                                                               "calendar-ctl"))
+        ctl = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(ctl)
+        saved = [{"name": "W", "provider": "microsoft", "tenant": "t1", "clientId": "c1", "email": "w@x"}]
+        for argv in (["add-microsoft", "W", "--tenant", "t2", "--client-id", "c2"],
+                     ["add-google", "W", "client.json"],
+                     ["add-fastmail", "W", "w@x"]):
+            with mock.patch.object(caldav.auth, "load_accounts", return_value=saved), \
+                 mock.patch.object(ctl, "add_microsoft") as ms, \
+                 mock.patch.object(ctl, "add_google") as gg, \
+                 mock.patch.object(ctl, "add_fastmail") as fm, \
+                 mock.patch("sys.stderr", io.StringIO()) as err:
+                with self.assertRaises(SystemExit):
+                    ctl.main(["calendar-ctl"] + argv)
+            ms.assert_not_called(); gg.assert_not_called(); fm.assert_not_called()
+            self.assertIn("calendar-ctl signin W", err.getvalue())
+        # A new name goes through.
+        with mock.patch.object(caldav.auth, "load_accounts", return_value=saved), \
+             mock.patch.object(ctl, "add_microsoft") as ms:
+            ctl.main(["calendar-ctl", "add-microsoft", "N", "--tenant", "t", "--client-id", "c"])
+        ms.assert_called_once_with("N", "t", "c")
 
     def test_signin_reuses_the_saved_account(self):
         accounts = [{"name": "W", "provider": "microsoft", "tenant": "t1", "clientId": "c1", "email": "w@x"},

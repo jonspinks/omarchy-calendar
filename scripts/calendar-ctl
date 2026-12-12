@@ -232,6 +232,8 @@ def main(argv):
         print(__doc__.strip())
         return
     cmd, args = argv[1], argv[2:]
+    if cmd.startswith("add-") and args:
+        check_new(args[0])
     if cmd == "add-google" and len(args) == 2:
         add_google(*args)
     elif cmd == "add-microsoft" and len(args) == 5 and args[1] == "--tenant" and args[3] == "--client-id":
