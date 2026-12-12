@@ -805,7 +805,9 @@ function dueReminders(data, calendars, nowMs, fired) {
       if (nowMs >= at && !fired[id] && (best === null || at > best.at)) best = { id: id, at: at }
     }
     if (best) due.push({ id: best.id, event: e, minutes: Math.round((start - nowMs) / 60000),
-                         also: times.map(function(m) { return e.uid + "@" + (start - m * 60000) }) })
+                         also: times.map(function(m) { return start - m * 60000 })
+                                    .filter(function(at) { return at <= best.at })
+                                    .map(function(at) { return e.uid + "@" + at }) })
   }
   return due
 }

@@ -631,13 +631,17 @@ def reminders(v, start=None, span=None, one_off=True):
     for alarm in v.subs:
         if alarm.name != "VALARM" or alarm.value("ACTION").upper() not in ("DISPLAY", "AUDIO"):
             continue
+        # Geofenced ("arrive/leave") alarms aren't timed reminders: Apple gives
+        # them a placeholder trigger in 1976, which would fire at once.
+        if alarm.get("X-APPLE-PROXIMITY"):
+            continue
         trig = alarm.get("TRIGGER")
         if not trig:
             continue
         value, params = trig
         if params.get("VALUE", "").upper() == "DATE-TIME":
             at = ical.parse_time(value) if start is not None and one_off else None
-            if not isinstance(at, datetime):
+            if not isinstance(at, datetime) or at.year < 1980:
                 continue
             begin = start if not all_day else datetime(start.year, start.month, start.day, tzinfo=ical._local_zone())
             before = begin - at

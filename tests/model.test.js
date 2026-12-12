@@ -217,6 +217,22 @@ eq(M.dueReminders({ events: [dayEv] }, dayCals, new Date(2026, 9, 18, 9, 30).get
 eq(M.dueReminders({ events: [dayEv] }, dayCals, new Date(2026, 9, 17, 9, 1).getTime(), {}).map(function(r) { return r.id }),
    ["a/c/d@" + new Date(2026, 9, 17, 9, 0).getTime()], "reminders: the day before still fires")
 
+// Firing an earlier reminder (1 h before) must not silence a later one (10 min
+// before), while waking past both still fires only the later one and marks both.
+const multiStart = Date.parse("2026-10-18T15:00:00Z")
+const multiEv = { uid: "a/c/m", account: "a", calendar: "c", title: "Doctor", allDay: false,
+                  start: "2026-10-18T15:00:00Z", end: "2026-10-18T16:00:00Z",
+                  status: "confirmed", remind: [10, 60], response: "organizer" }
+const firedMulti = {}
+const firstDue = M.dueReminders({ events: [multiEv] }, dayCals, multiStart - 60 * 60000, firedMulti)
+eq(firstDue.map(function(r) { return r.also }), [["a/c/m@" + (multiStart - 60 * 60000)]],
+   "reminders: firing the first leaves later ones unfired")
+firstDue[0].also.forEach(function(id) { firedMulti[id] = multiStart - 60 * 60000 })
+eq(M.dueReminders({ events: [multiEv] }, dayCals, multiStart - 10 * 60000, firedMulti).map(function(r) { return r.id }),
+   ["a/c/m@" + (multiStart - 10 * 60000)], "reminders: the 10-minute reminder still fires")
+eq(M.dueReminders({ events: [multiEv] }, dayCals, multiStart - 5 * 60000, {}).map(function(r) { return [r.id, r.also.length] }),
+   [["a/c/m@" + (multiStart - 10 * 60000), 2]], "reminders: waking past both fires the latest and marks both")
+
 // One reminder per reminder, however many monitors run the widget.
 const uid = "Work/AAMkAGFlM2I3MzQ2LWIyY2YtNDk1OC05OWNlLTlkNmM1ZWEzNjVjOABGAAAAAABrWEN4QHQSQZkyyBZHFxZPBwAwQ5yla4kITqFX-eujOloEAADLjJ_0AAA=/x"
 const a = M.claimName(uid + "@1790000000000")
