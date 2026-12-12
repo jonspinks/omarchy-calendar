@@ -242,6 +242,16 @@ class Parsing(unittest.TestCase):
         series = timed.replace("UID:tm", "UID:ts\nRRULE:FREQ=DAILY;COUNT=2").replace(
             "BEGIN:VALARM\nACTION:AUDIO\nTRIGGER;RELATED=END:-PT75M\nEND:VALARM\n", "")
         self.assertEqual([e["remind"] for e in events([series])], [[], []])
+        # Apple's location ("arrive/leave") alarms carry X-APPLE-PROXIMITY and
+        # a 1976 sentinel trigger; neither is a timed reminder.
+        geofence = ("BEGIN:VEVENT\nUID:geo\nDTSTART:20261003T120000Z\nDTEND:20261003T130000Z\n"
+                    "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\n"
+                    "X-APPLE-PROXIMITY:ARRIVE\nEND:VALARM\n"
+                    "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-PT5M\nX-APPLE-PROXIMITY:DEPART\nEND:VALARM\n"
+                    "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\nEND:VALARM\n"
+                    "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-PT10M\nEND:VALARM\nEND:VEVENT")
+        [e] = events([geofence])
+        self.assertEqual(e["remind"], [10])
 
     def test_organised_by_me(self):
         [e] = events(["BEGIN:VEVENT\nUID:o\nDTSTART:20261003T120000Z\nORGANIZER:mailto:me@example.com\n"
