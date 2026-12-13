@@ -224,7 +224,13 @@ def home(session):
         props = next((p for h, p in found if h.rstrip("/") == url.rstrip("/")), found[0][1] if found else {})
         got = _href(props, CAL, "calendar-home-set")
         if got:
-            return urllib.parse.urljoin(url, got)
+            found_home = urllib.parse.urljoin(url, got)
+            # The home becomes the account's server: the password goes with
+            # every request to it from here on, so a reply can only name a
+            # home on the service that was asked (see SHARED_DOMAINS).
+            if not same_service(session.url, found_home):
+                raise ForeignHost(urllib.parse.urlsplit(found_home).netloc)
+            return found_home
         principal = _href(props, DAV, "current-user-principal")
         if not principal:
             break
