@@ -448,6 +448,8 @@ def add_caldav(name, url, user, what="the server"):
     except AuthError:
         die("%s refused that password. Check the user name (%s), and that the app\n"
             "password has CalDAV access." % (what, user))
+    except caldav.ForeignHost as e:
+        die("%s pointed the calendars at another server: %s. Nothing saved." % (what, e))
     except HttpError as e:
         die("%s answered, but not as a CalDAV calendar home: %s" % (what, e))
     except (urllib.error.URLError, OSError) as e:

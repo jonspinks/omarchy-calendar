@@ -1017,6 +1017,22 @@ class Discovery(unittest.TestCase):
         s = self.Fake(home, {})
         self.assertEqual(caldav.home(s), home)
 
+    def test_a_home_on_another_host_is_refused(self):
+        # HANCORE #17746 (c798ac8): signing in again must not hand the new
+        # password to a host that a discovery reply names.
+        url = "https://dav.example.com/p/"
+        s = self.Fake(url, {url: self.ms("/p/", "<C:calendar-home-set><D:href>https://evil.example.net/cal/"
+                                                "</D:href></C:calendar-home-set>")})
+        with self.assertRaises(caldav.ForeignHost):
+            caldav.home(s)
+
+    def test_an_icloud_home_may_not_leave_icloud(self):
+        root = "https://caldav.icloud.com/"
+        s = self.Fake(root, {root: self.ms("/", "<C:calendar-home-set><D:href>https://icloud.com.evil.net/c/"
+                                                 "</D:href></C:calendar-home-set>")})
+        with self.assertRaises(caldav.ForeignHost):
+            caldav.home(s)
+
     def test_a_principal_pointing_at_itself_stops(self):
         url = "https://dav.example.com/p/"
         s = self.Fake(url, {url: self.ms("/p/", "<D:current-user-principal><D:href>/p/</D:href>"
