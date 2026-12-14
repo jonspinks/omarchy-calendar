@@ -370,7 +370,7 @@ def _stamp(iso):
     return iso.replace("-", "").replace(":", "")
 
 
-def fetch(account, session, cal, window, since=None, me="", scheduling=True):
+def fetch(account, session, cal, window, since=None, me="", scheduling=True, addresses=()):
     """Returns (events, removed_ids, cursor), like the other providers.
 
     since is the calendar's cursor from the last fetch. sync.py passes one
@@ -399,7 +399,7 @@ def fetch(account, session, cal, window, since=None, me="", scheduling=True):
             continue
         try:
             events.extend(resource_events(account, cal, data, _text(props, DAV, "getetag"), window, me, href,
-                                          scheduling))
+                                          scheduling, addresses))
         except (ValueError, IndexError, KeyError) as e:
             # One unreadable event (a mangled date, say) is skipped, not
             # allowed to stop the calendar, or every other account, syncing.
@@ -427,7 +427,7 @@ def short_reason(e):
     return "the server answered HTTP %d" % e.code
 
 
-def resource_events(account, cal, data, etag, window, me="", href="", scheduling=True):
+def resource_events(account, cal, data, etag, window, me="", href="", scheduling=True, addresses=()):
     """Every event in one calendar object resource that overlaps the window.
 
     href is the resource's own address, kept on each event for writing back.
@@ -468,7 +468,8 @@ def resource_events(account, cal, data, etag, window, me="", href="", scheduling
         for s in starts:
             if _overlaps(s, s + span, lo, hi):
                 out.append(normalise(account, cal, v, s, s + span, etag, me,
-                                     occurrence=s if series else None, href=href, scheduling=scheduling))
+                                     occurrence=s if series else None, href=href, scheduling=scheduling,
+                                     addresses=addresses))
     return out
 
 
@@ -497,31 +498,45 @@ def _addr(value):
     return v[7:] if v.lower().startswith("mailto:") else v
 
 
-def own_addresses(a):
-    """The account's own address and any others it is known by, as the `me`
-    the readers take: comma-separated, lower case. "addresses" in
-    accounts.json lists the others, e.g. a work address whose invitations a
-    read-only mirror carries, or the old addresses an imported history was
-    sent to."""
-    out = [a.get("email") or ""] + list(a.get("addresses") or [])
-    return ",".join(x.strip().lower() for x in out if x and x.strip())
+def extra_addresses(a):
+    """Validated extra email addresses from accounts.json's "addresses" list.
+
+    Used only to find your own ATTENDEE entry and its answer (e.g. a work
+    address whose invitations a read-only mirror carries, or old addresses an
+    imported history was sent to), never to claim organiser status. Accepts
+    only a list of strings that contain "@" and no comma; anything else is
+    dropped so a bad entry in accounts.json never stops sync.
+    """
+    raw = a.get("addresses")
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for x in raw:
+        if not isinstance(x, str):
+            continue
+        s = x.strip().lower()
+        if "@" in s and "," not in s and s not in out:
+            out.append(s)
+    return out
 
 
-def _mine(me):
-    return {x.strip().lower() for x in (me or "").split(",") if x.strip()}
-
-
-def guests(v, me):
+def guests(v, me, addresses=()):
     """The guest list's fields, and this account's own ATTENDEE entry (or None).
-    me is one address or several, comma-separated (own_addresses)."""
-    addrs = _mine(me)
+
+    me is the account's own address; addresses is any extra addresses to
+    recognise your ATTENDEE entry under (see extra_addresses).
+    """
+    own = (me or "").strip().lower()
+    addrs = {x.strip().lower() for x in addresses if isinstance(x, str) and "@" in x and "," not in x}
+    if own:
+        addrs.add(own)
     org_value, org_params = v.get("ORGANIZER") or ("", {})
     org = _addr(org_value).lower()
     out, mine = [], None
     for value, params in v.all("ATTENDEE"):
         addr = _addr(value)
         is_me = addr.lower() in addrs
-        if is_me:
+        if is_me and (mine is None or addr.lower() == own):
             mine = params
         out.append(guest(addr, params.get("CN"), PARTSTAT.get(params.get("PARTSTAT", "").upper(), "needsAction"),
                          optional=params.get("ROLE", "").upper() == "OPT-PARTICIPANT",
@@ -529,11 +544,11 @@ def guests(v, me):
                          room=params.get("CUTYPE", "").upper() in ("ROOM", "RESOURCE")))
     if out and org and not any(g["organizer"] for g in out):
         out.append(guest(_addr(org_value), org_params.get("CN"), "accepted", organizer=True,
-                         me=org in addrs))
+                         me=bool(own) and org == own))
     return guest_fields(out), mine
 
 
-def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href="", scheduling=True):
+def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href="", scheduling=True, addresses=()):
     """One VEVENT, at one of its occurrences, in the model's shape.
 
     occurrence is set when the start came from expanding a rule here; an
@@ -550,18 +565,18 @@ def normalise(account, cal, v, start, end, etag="", me="", occurrence=None, href
     organiser and your answer stay as written, so a declined one still reads
     as declined.
     """
-    addrs = _mine(me)
+    own = (me or "").strip().lower()
     uid = v.value("UID")
     rid = v.get("RECURRENCE-ID")
     rid_key = ical.instant_key(ical.value_time(rid)) if rid else (
         ical.instant_key(occurrence) if occurrence is not None else None)
     all_day = not isinstance(start, datetime)
     org = _addr(v.value("ORGANIZER")).lower()
-    fields, mine = guests(v, me)
-    # The organiser stays the organiser everywhere, so an invitation still
-    # says whether you said yes, maybe or no (and a declined one fades). On a
-    # server that doesn't schedule it is editable all the same (below).
-    organizer = org in addrs or not org and not v.get("ATTENDEE")
+    fields, mine = guests(v, own, addresses)
+    # Only the account's own email claims organiser status: extra "addresses"
+    # are used solely to find your ATTENDEE entry and its answer. On a server
+    # that doesn't schedule it is editable all the same (below).
+    organizer = bool(own) and org == own or not org and not v.get("ATTENDEE")
     if organizer:
         response = "organizer"
     elif mine is not None:

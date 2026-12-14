@@ -533,15 +533,89 @@ class Syncing(unittest.TestCase):
             self.assertEqual([g["me"] for g in e["guests"]], [False, True])
             st = self.run_sync("c2", [invite % "TENTATIVE"])
             self.assertEqual(st["events"]["F/work/inv"]["response"], "tentative")
-            # Organised from one of your addresses and listed as a guest too, as
-            # exported files often are: yours, not an invitation waiting.
+            # Organised by an extra address, not the account's own email: still
+            # not yours as organiser, and carries your ATTENDEE answer.
             mine = invite.replace("mailto:boss@corp.example\nATTENDEE;PARTSTAT=%s", "mailto:me@corp.example\nATTENDEE;PARTSTAT=%s")
             st = self.run_sync("c3", [mine % "NEEDS-ACTION"])
-            self.assertEqual(st["events"]["F/work/inv"]["response"], "organizer")
+            e = st["events"]["F/work/inv"]
+            self.assertEqual((e["response"], e["organizer"], e["editable"]), ("needsAction", False, True))
+            # Moving that address into the account's own email makes it yours
+            # (and refetches even with an unchanged ctag).
+            self.account["email"] = "me@corp.example"
+            st = self.run_sync("c3", [mine % "NEEDS-ACTION"])
+            e = st["events"]["F/work/inv"]
+            self.assertEqual((e["response"], e["organizer"], e["editable"]), ("organizer", True, True))
 
-    def test_own_addresses(self):
-        self.assertEqual(caldav.own_addresses({"email": "A@x.co", "addresses": [" b@Y.co ", ""]}), "a@x.co,b@y.co")
-        self.assertEqual(caldav.own_addresses({"email": ""}), "")
+    def test_extra_address_does_not_make_you_organiser(self):
+        # On a server that schedules, an event organised by one of "addresses"
+        # is not yours (not editable, and deleting it goes quietly with
+        # Schedule-Reply: F instead of cancelling for guests), while still
+        # reading your answer from your ATTENDEE line under that address.
+        from omcal import davedit
+        self.cal["editable"] = True
+        self.account["email"] = ME
+        self.account["addresses"] = ["me@corp.example"]
+        by_extra = ("BEGIN:VEVENT\nUID:ext\nDTSTART:20261003T150000Z\nDTEND:20261003T160000Z\n"
+                    "ORGANIZER:mailto:me@corp.example\nATTENDEE;PARTSTAT=TENTATIVE:mailto:me@corp.example\n"
+                    "ATTENDEE;PARTSTAT=ACCEPTED:mailto:bob@corp.example\nEND:VEVENT")
+        by_email = ("BEGIN:VEVENT\nUID:own\nDTSTART:20261003T170000Z\nDTEND:20261003T180000Z\n"
+                    "ORGANIZER:mailto:me@example.com\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@example.com\n"
+                    "ATTENDEE;PARTSTAT=ACCEPTED:mailto:bob@corp.example\nEND:VEVENT")
+        solo = ("BEGIN:VEVENT\nUID:solo\nDTSTART:20261003T190000Z\nDTEND:20261003T200000Z\n"
+                "SUMMARY:Focus\nEND:VEVENT")
+        with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)):
+            st = self.run_sync("c1", [by_extra, by_email, solo])
+        ext = st["events"]["F/work/ext"]
+        own = st["events"]["F/work/own"]
+        bare = st["events"]["F/work/solo"]
+        self.assertEqual((ext["organizer"], ext["editable"], ext["response"]), (False, False, "tentative"))
+        self.assertEqual((own["organizer"], own["editable"], own["response"]), (True, True, "organizer"))
+        self.assertEqual((bare["organizer"], bare["editable"], bare["response"]), (True, True, "organizer"))
+        # Deleting the extra-address event sends Schedule-Reply: F, not an organiser cancellation.
+        sent = []
+        session = mock.Mock()
+        session.send.side_effect = lambda m, u, b=None, h=None: (
+            (200, {"etag": '"e9"'}, ics(by_extra).encode()) if m == "GET" else (sent.append((m, h)) or (204, {}, b""))
+        )
+        davedit.delete(self.account, session, ext, series=False)
+        self.assertEqual(sent, [("DELETE", {"If-Match": '"e9"', "Schedule-Reply": "F"})])
+
+    def test_extra_addresses_plain_string(self):
+        self.assertEqual(caldav.extra_addresses({"email": "a@x.co", "addresses": "me@work.example"}), [])
+        for bad in (42, None, {"a": "me@work.example"}):
+            self.assertEqual(caldav.extra_addresses({"email": "a@x.co", "addresses": bad}), [])
+
+    def test_extra_addresses_number_entry(self):
+        self.assertEqual(caldav.extra_addresses({"addresses": [123, 4.5, "me@work.example"]}), ["me@work.example"])
+
+    def test_extra_addresses_null_entry(self):
+        self.assertEqual(caldav.extra_addresses({"addresses": [None, "me@work.example"]}), ["me@work.example"])
+
+    def test_extra_addresses_entry_without_at(self):
+        self.assertEqual(caldav.extra_addresses({"addresses": ["not-an-address", "", "   ", "me@work.example"]}),
+                         ["me@work.example"])
+
+    def test_extra_addresses_entry_with_comma(self):
+        self.assertEqual(caldav.extra_addresses({"addresses": ["a@x.co,b@y.co", "a@x.co, b@y.co", "me@work.example"]}),
+                         ["me@work.example"])
+
+    def test_extra_addresses_valid_list(self):
+        self.assertEqual(caldav.extra_addresses({"email": "A@x.co", "addresses": [" b@Y.co ", "c@z.co", "B@y.co"]}),
+                         ["b@y.co", "c@z.co"])
+        self.assertEqual(caldav.extra_addresses({"email": ""}), [])
+
+    def test_sync_ignores_invalid_addresses_without_raising(self):
+        invite = ("BEGIN:VEVENT\nUID:inv\nDTSTART:20261003T150000Z\nDTEND:20261003T160000Z\n"
+                  "ORGANIZER:mailto:boss@corp.example\nATTENDEE;PARTSTAT=TENTATIVE:mailto:me@corp.example\n"
+                  "ATTENDEE;PARTSTAT=ACCEPTED:mailto:boss@corp.example\nEND:VEVENT")
+        with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)):
+            for bad in ("me@corp.example", 42, None, {"a": "me@corp.example"}):
+                self.account["addresses"] = bad
+                st = self.run_sync("c1", [invite], full=True)
+                self.assertEqual((st["status"], st["events"]["F/work/inv"]["response"]), ("ok", "none"))
+            self.account["addresses"] = [123, None, "no-at", "a@x.co,b@y.co", "me@corp.example"]
+            st = self.run_sync("c1", [invite], full=True)
+            self.assertEqual((st["status"], st["events"]["F/work/inv"]["response"]), ("ok", "tentative"))
 
     def test_into_events_json(self):
         with mock.patch.object(sync, "window_now", return_value=("2026-09-28", WINDOW)):

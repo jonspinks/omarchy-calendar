@@ -146,11 +146,15 @@ def sync_account(a, full, log):
 
 
 def identity(a, st):
-    """What the account's events were read as: its own addresses (the email,
-    and for CalDAV any others in "addresses"), and whether its server
+    """What the account's events were read as: its own address (and for
+    CalDAV any validated extra "addresses"), and whether its server
     schedules (see caldav.schedules)."""
-    email = caldav.own_addresses(a) if a.get("provider") == "caldav" else (a.get("email") or "").lower()
-    return {"email": email, "scheduling": st.get("scheduling", True)}
+    out = {"email": (a.get("email") or "").strip().lower(), "scheduling": st.get("scheduling", True)}
+    if a.get("provider") == "caldav":
+        extra = caldav.extra_addresses(a)
+        if extra:
+            out["addresses"] = extra
+    return out
 
 
 def _reason(prov, e):
@@ -172,8 +176,8 @@ def _fetch(a, prov, tok, cal, window, cursor, st):
         events, removed, at = google.fetch(a["name"], tok, cal, window, cursor)
         return events, removed, google.since(at)
     if prov is caldav:
-        return caldav.fetch(a["name"], tok, cal, window, cursor, caldav.own_addresses(a),
-                            st.get("scheduling", True) is not False)
+        return caldav.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""),
+                            st.get("scheduling", True) is not False, caldav.extra_addresses(a))
     return graph.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""))
 
 
