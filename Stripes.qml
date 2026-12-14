@@ -16,12 +16,12 @@ Canvas {
     ctx.reset()
     ctx.strokeStyle = Qt.rgba(color.r, color.g, color.b, strength)
     ctx.lineWidth = gap / 3
+    ctx.beginPath()
     for (var x = -height; x < width; x += gap) {
-      ctx.beginPath()
       ctx.moveTo(x, height)
       ctx.lineTo(x + height, 0)
-      ctx.stroke()
     }
+    ctx.stroke()
   }
   onWidthChanged: requestPaint()
   onHeightChanged: requestPaint()
