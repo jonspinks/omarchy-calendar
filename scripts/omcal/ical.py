@@ -261,6 +261,11 @@ FREQS = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
 UNDERSTOOD = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS"}
 # However odd the rule, the expander stops after this many periods.
 MAX_STEPS = 5000
+# Nor does it follow a BY* list longer than this (after repeats are dropped):
+# each entry is looked at in every period, so a rule from someone else's
+# calendar listing thousands of days that never come ("6MO,6MO,...") would
+# otherwise cost seconds of every sync.
+MAX_PARTS = 64
 
 
 def rule(text):
@@ -275,9 +280,17 @@ def rule(text):
 
 def _ints(text, lo, hi):
     """ "1,-1" as [1, -1]: each within lo..hi and never 0, or ValueError."""
-    out = [int(x) for x in text.split(",")]
+    out = _parts([int(x) for x in text.split(",")])
     if any(not x or not lo <= x <= hi for x in out):
         raise ValueError(text)
+    return out
+
+
+def _parts(values):
+    """A BY* list without its repeats, in order, or ValueError past MAX_PARTS."""
+    out = list(dict.fromkeys(values))
+    if len(out) > MAX_PARTS:
+        raise ValueError("%d values" % len(out))
     return out
 
 
@@ -303,7 +316,7 @@ def occurrences(start, rrule, window_end, uid="", window_start=None):
         interval = max(1, int(r.get("INTERVAL", "1")))
         count = int(r["COUNT"]) if "COUNT" in r else None
         until = _until(r.get("UNTIL"), start)
-        days = [_byday(x) for x in r["BYDAY"].split(",")] if "BYDAY" in r else []
+        days = _parts(_byday(x) for x in r["BYDAY"].split(",")) if "BYDAY" in r else []
         monthdays = _ints(r["BYMONTHDAY"], -31, 31) if "BYMONTHDAY" in r else []
         months = _ints(r["BYMONTH"], 1, 12) if "BYMONTH" in r else []
         setpos = _ints(r["BYSETPOS"], -366, 366) if "BYSETPOS" in r else []
@@ -322,7 +335,11 @@ def occurrences(start, rrule, window_end, uid="", window_start=None):
     wkst = DAYS.get(r.get("WKST"), 0)
     out = []
     for step in range(first, first + MAX_STEPS):
-        found = sorted(set(_period(freq, d0, step * interval, days, monthdays, months, wkst)))
+        try:
+            found = sorted(set(_period(freq, d0, step * interval, days, monthdays, months, wkst)))
+        except (ValueError, OverflowError):
+            # Past the year 9999: a rule that never matches, with a long interval.
+            return out
         if setpos:
             found = sorted({found[p - 1 if p > 0 else p] for p in setpos if -len(found) <= p <= len(found)})
         for day in found:
@@ -355,7 +372,7 @@ def _skip(freq, d0, window_start, interval):
 def _byday(text):
     """ "2TU" as (2, 1), "-1FR" as (-1, 4), "MO" as (0, 0)."""
     m = re.match(r"^([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$", text.strip())
-    if not m:
+    if not m or abs(int(m.group(1) or 0)) > 53:
         raise ValueError(text)
     return int(m.group(1) or 0), DAYS[m.group(2)]
 
@@ -426,8 +443,9 @@ def _month_days(y, m, days, monthdays, default):
     last = (date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1)).day
     by_date = {d if d > 0 else last + 1 + d for d in monthdays} & set(range(1, last + 1))
     by_day = set()
+    first_wd = date(y, m, 1).weekday()
     for nth, wd in days:
-        all_wd = [d for d in range(1, last + 1) if date(y, m, d).weekday() == wd]
+        all_wd = list(range(1 + (wd - first_wd) % 7, last + 1, 7))
         if nth == 0:
             by_day.update(all_wd)
         elif -len(all_wd) <= nth <= len(all_wd):
@@ -443,9 +461,10 @@ def _year_days(y, days):
     """BYDAY across a whole year: "MO" is every Monday, "20MO" the 20th."""
     jan1 = date(y, 1, 1)
     every = [jan1 + timedelta(days=k) for k in range((date(y + 1, 1, 1) - jan1).days)]
+    by_wd = {wd: every[(wd - jan1.weekday()) % 7::7] for wd in range(7)}
     out = []
     for nth, wd in days:
-        all_wd = [d for d in every if d.weekday() == wd]
+        all_wd = by_wd[wd]
         if nth == 0:
             out.extend(all_wd)
         elif -len(all_wd) <= nth <= len(all_wd):

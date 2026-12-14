@@ -448,6 +448,46 @@ class Series(unittest.TestCase):
         got = ical.occurrences(start, "FREQ=DAILY", datetime(2100, 1, 1, tzinfo=timezone.utc))
         self.assertEqual(len(got), ical.MAX_STEPS)
 
+    def test_repeated_days_count_once(self):
+        got = ical.occurrences(date(2026, 1, 5), "FREQ=MONTHLY;BYDAY=" + ",".join(["1MO"] * 500) + ";COUNT=3",
+                               date(2027, 1, 1))
+        self.assertEqual(got, [date(2026, 1, 5), date(2026, 2, 2), date(2026, 3, 2)])
+
+    def test_a_rule_with_too_many_days_gives_the_first(self):
+        # Days that never come (a sixth Monday), listed many times over: every
+        # period would look at each, so it isn't followed at all.
+        start = datetime(2026, 1, 5, 9, tzinfo=timezone.utc)
+        never = ",".join("%dMO" % n for n in range(-53, 54) if n)
+        for rrule in ("FREQ=MONTHLY;BYDAY=" + never, "FREQ=YEARLY;BYDAY=" + never,
+                      "FREQ=MONTHLY;BYMONTHDAY=1;BYSETPOS=" + ",".join(str(n) for n in range(1, 200))):
+            with mock.patch.object(ical, "warn") as warn:
+                got = ical.occurrences(start, rrule, datetime(2027, 1, 1, tzinfo=timezone.utc))
+            self.assertEqual(got, [start], rrule[:30])
+            warn.assert_called_once()
+
+    def test_a_rule_running_off_the_calendar_stops(self):
+        # A 30 February every other year, and a long interval: the periods pass
+        # the year 9999 before MAX_STEPS.
+        start = date(2026, 1, 1)
+        self.assertEqual(ical.occurrences(start, "FREQ=YEARLY;INTERVAL=2;BYMONTH=2;BYMONTHDAY=30", date(2030, 1, 1)), [])
+        self.assertEqual(ical.occurrences(start, "FREQ=DAILY;INTERVAL=999999", date(2030, 1, 1)), [start])
+        self.assertEqual(ical.occurrences(start, "FREQ=MONTHLY;INTERVAL=999", date(2030, 1, 1)), [start])
+
+    def test_numbered_days_past_53_are_not_read(self):
+        start = date(2026, 1, 1)
+        with mock.patch.object(ical, "warn"):
+            self.assertEqual(ical.occurrences(start, "FREQ=YEARLY;BYDAY=60MO", date(2030, 1, 1)), [start])
+
+    def test_days_that_never_come_stop_in_time(self):
+        # Within the limits, a rule nothing ever matches still runs every
+        # period; it has to stay cheap.
+        import time
+        days = ",".join("%dMO" % n for n in range(6, 6 + ical.MAX_PARTS // 2)) + "," + \
+            ",".join("%dTU" % n for n in range(-6, -6 - ical.MAX_PARTS // 2, -1))
+        t = time.monotonic()
+        self.assertEqual(ical.occurrences(date(2026, 1, 1), "FREQ=MONTHLY;BYDAY=" + days, date(2030, 1, 1)), [])
+        self.assertLess(time.monotonic() - t, 2)
+
 
 class Syncing(unittest.TestCase):
     """A caldav account through sync_account and publish, with the server stubbed."""
