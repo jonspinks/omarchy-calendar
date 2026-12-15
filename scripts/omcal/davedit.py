@@ -32,7 +32,7 @@ import uuid
 from datetime import datetime, timezone
 
 from . import auth, ical, icalwrite
-from .caldav import _addr
+from .caldav import _addr, extra_addresses
 from .edit import EditError, merge_guests
 from .icalwrite import line, time_value, utc_stamp
 
@@ -226,22 +226,28 @@ def respond(a, session, e, answer, series):
     occurrence that has its own copy of the guest list.
     """
     _check(e)
-    me = (a.get("email") or "").lower()
+    me = (a.get("email") or "").strip().lower()
+    extra = extra_addresses(a)
     doc, etag = _read(session, e["href"])
-    changed = [b for b in _targets(doc, e, series) if _set_partstat(b, me, PARTSTAT[answer])]
+    changed = [b for b in _targets(doc, e, series) if _set_partstat(b, me, extra, PARTSTAT[answer])]
     if not changed:
         raise EditError("you (%s) aren't on this event's guest list (a group invitation?): "
-                        "answer it in your calendar's own app" % (me or "no address"))
+                        "answer it in your calendar's own app" % (", ".join([me] * bool(me) + [x for x in extra if x != me]) or "no address"))
     for b in changed:
         _touch(b)
     # The copy just read is the guard: an answer needs no more than that.
     return _put(session, e["href"], doc.text(), {"If-Match": etag})
 
 
-def _set_partstat(block, me, partstat):
+def _set_partstat(block, me, extra, partstat):
+    """Your answer on your own ATTENDEE entry, found as the sync finds it
+    (caldav.guests): under the account's own address, or else the first one
+    listed under an extra address. False when you aren't on the list."""
+    listed = [(k, _addr(value).lower()) for k, value, _ in block.props("ATTENDEE")]
+    yours = me if me and any(x == me for _, x in listed) else next((x for _, x in listed if x in extra), "")
     found = False
-    for k, value, _ in block.props("ATTENDEE"):
-        if me and _addr(value).lower() == me:
+    for k, x in listed:
+        if yours and x == yours:
             block.replace(k, icalwrite.with_param(block.content(k), "PARTSTAT", partstat))
             found = True
     return found
