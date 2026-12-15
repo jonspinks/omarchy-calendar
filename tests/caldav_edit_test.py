@@ -546,6 +546,36 @@ class Respond(Case):
         self.assertEqual({e["response"] for e in self.state().values() if e.get("seriesId") == "weekly-olive"},
                          {"tentative"})
 
+    def test_an_invitation_to_an_extra_address(self):
+        # Sent to an address listed in the account's "addresses", as the sync
+        # recognises it: the answer goes on that entry.
+        other = dict(ACCOUNT, email="new@example.com", addresses=["old@example.com", ME])
+        with mock.patch.object(auth, "load_accounts", return_value=[other]):
+            edit.respond("F/work/invite-1@google.com", "accept")
+        [(_, _, _, body)] = self.server.writes()
+        removed, added = self.changed_lines(INVITE, body)
+        self.assertEqual([x for x in removed if x.startswith("ATTENDEE")],
+                         ["ATTENDEE;CN=Me;CUTYPE=INDIVIDUAL;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:MAILTO:Me@Example.com"])
+        self.assertIn("ATTENDEE;CN=Me;CUTYPE=INDIVIDUAL;PARTSTAT=ACCEPTED;RSVP=TRUE:MAILTO:Me@Example.com", added)
+
+    def test_your_own_address_comes_before_the_extra_ones(self):
+        # Amy's entry is listed first, but the account's own address wins,
+        # as it does when the sync reads your answer.
+        both = dict(ACCOUNT, addresses=["amy@example.com"])
+        with mock.patch.object(auth, "load_accounts", return_value=[both]):
+            edit.respond("F/work/invite-1@google.com", "decline")
+        [(_, _, _, body)] = self.server.writes()
+        removed, added = self.changed_lines(INVITE, body)
+        self.assertEqual([x for x in added if x.startswith("ATTENDEE")],
+                         ["ATTENDEE;CN=Me;CUTYPE=INDIVIDUAL;PARTSTAT=DECLINED;RSVP=TRUE:MAILTO:Me@Example.com"])
+
+    def test_not_under_any_of_your_addresses(self):
+        nobody = dict(ACCOUNT, email="new@example.com", addresses=["old@example.com", 7, "a,b@example.com"])
+        with mock.patch.object(auth, "load_accounts", return_value=[nobody]):
+            with self.assertRaisesRegex(edit.EditError, r"you \(new@example.com, old@example.com\) aren't"):
+                edit.respond("F/work/invite-1@google.com", "accept")
+        self.assertEqual(self.server.writes(), [])
+
     def test_your_own_event_has_nothing_to_answer(self):
         with self.assertRaisesRegex(edit.EditError, "your own event"):
             edit.respond("F/work/single-1@example.com", "accept")
