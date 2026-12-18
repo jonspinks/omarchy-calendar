@@ -145,6 +145,9 @@ def get_json(url, token):
         raise HttpError(urllib.parse.urlsplit(url).netloc, e.code, error_text(e))
 
 
+CONFLICT_MSG = "changed elsewhere since you opened it: close it and open it again to see the latest"
+
+
 class Conflict(RuntimeError):
     """The event changed elsewhere since it was read (HTTP 412): nothing was written."""
 
@@ -164,7 +167,7 @@ def send_json(method, url, token, body=None, headers=None):
             return files.reply_json(r)
     except urllib.error.HTTPError as e:
         if e.code == 412:
-            raise Conflict("the event was changed elsewhere; sync and try again")
+            raise Conflict(CONFLICT_MSG)
         raise HttpError(urllib.parse.urlsplit(url).netloc, e.code, error_text(e))
 
 
