@@ -121,6 +121,10 @@ Panel {
   readonly property int daysCount: Model.daysCount(setting("daysCount", 4))
   // Whether the views mark unanswered invitations, maybes and free time (Model.eventMark).
   readonly property bool showMarks: setting("eventMarks", true) !== false
+  // The hours the time grids fit to their height (dayStart, dayEnd).
+  readonly property var coreHours: Model.coreHours(setting("dayStart", null), setting("dayEnd", null))
+  // Whether the time grids shade the hours outside them ("showWorkingHours").
+  readonly property bool showWorkingHours: setting("showWorkingHours", true) !== false
 
   function setView(v) {
     if (Model.VIEWS.indexOf(v) < 0 || v === root.viewMode) return
@@ -451,6 +455,15 @@ Panel {
     if (on !== root.showMarks) persistSettings({ eventMarks: on })
   }
 
+  function setCoreHours(first, last) {
+    var c = Model.coreHours(first, last)
+    if (c.first !== root.coreHours.first || c.last !== root.coreHours.last) persistSettings({ dayStart: c.first, dayEnd: c.last })
+  }
+
+  function setShowWorkingHours(on) {
+    if (on !== root.showWorkingHours) persistSettings({ showWorkingHours: on })
+  }
+
   // ---- The screensaver. An open panel keeps the keyboard and sits on the
   //      overlay layer, so the screensaver came up as a small window under it
   //      instead of fullscreen (omacom/omarchy#11234). Close a moment before
@@ -778,10 +791,14 @@ Panel {
     if (followToday) root.goToToday()
   }
 
+  // Today, Today's key and opening the popup: today's day, month and week,
+  // and the time grids scrolled to now (showNow).
+  signal showNow()
   function goToToday() {
     root.viewYear = today.getFullYear()
     root.viewMonth = today.getMonth()
     root.selectedKey = root.todayKey
+    root.showNow()
   }
 
   function moveMonth(delta) {

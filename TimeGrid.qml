@@ -8,8 +8,13 @@ import "Model.js" as Model
 //
 // All-day events sit in a strip above the grid. Timed events are blocks
 // placed by Model.dayLayout, which puts overlapping meetings side by side.
-// The grid scrolls; it opens on the current hour (or 8am on another day),
-// and today carries a line at the current time.
+// The grid is the whole day, midnight to midnight, and scrolls, as Google's
+// does. Its scale is set so the core hours (07:00 to 21:00 unless set
+// otherwise) fill the height it is given, never less than minHourHeight an
+// hour: the view is full with no empty band below the last hour, and the
+// scale is the same every week, whatever the week holds. It opens on the
+// current time (or the core hours' start on another week), and today
+// carries a line at the current time.
 Item {
   id: grid
 
@@ -86,6 +91,9 @@ Item {
 
   onDaysChanged: morePopup.close()
 
+  // The current time in view (see the scroller's scrollToNow).
+  function scrollToNow() { scroller.scrollToNow() }
+
   // Escape while a new event is being dragged out: drop it. True when there
   // was one, so the key does nothing else.
   function cancelCreate() {
@@ -95,7 +103,16 @@ Item {
   }
 
   readonly property int gutter: Style.space(46)
-  readonly property int hourHeight: Style.space(40)
+  // The hours the height is fitted to (Model.coreHours). Before, the range
+  // was the view's own, 07:00 to 20:00 widened to fit its events, so an
+  // evening slot couldn't be clicked into and a week with a 03:00 flight
+  // drew every hour half as tall as the week before.
+  property int coreFirst: 7
+  property int coreLast: 21
+  // The hours outside the core ones shaded, the way Outlook shades the hours
+  // outside working ones ("showWorkingHours": false in shell.json, or the
+  // Settings sheet, turns it off).
+  property bool shadeOffHours: false
   // Invitations waiting for an answer outlined, maybes striped, free time
   // faded (Model.eventMark; "eventMarks": false turns them off).
   property bool showMarks: false
@@ -103,9 +120,22 @@ Item {
   function markAlpha(mark, alpha) {
     return mark === "waiting" ? alpha * 0.25 : mark === "free" ? alpha * 0.35 : mark === "maybe" ? alpha * 0.55 : alpha
   }
+  // The shortest an hour gets. Given more room, the hours grow until the core
+  // ones fill it; given less, they keep this.
+  readonly property real minHourHeight: Style.space(40)
+  readonly property var hours: ({ first: 0, last: 24 })
+  readonly property int hourCount: 24
+  // Room above the first hour line and below the last, for their labels,
+  // which sit across their lines: the day starts and ends labelled, and the
+  // core hours show both of theirs whole.
+  readonly property real pad: Style.space(7)
+  // Measured without the all-day strip, which comes and goes from week to
+  // week: with one, the core runs a little past the bottom and scrolls.
+  readonly property real hourHeight: Math.max(minHourHeight,
+    (height - header.height - Style.space(4) - 2 * pad) / Math.max(1, coreLast - coreFirst))
+  // How tall the grid is when nothing sets its height: this many hours.
   property int visibleHours: 11
   readonly property real colWidth: days.length ? (width - gutter) / days.length : 0
-  readonly property var hours: Model.hourRange(days, byDay)
   readonly property int allDayRows: {
     var most = 0
     for (var i = 0; i < days.length; i++) {
@@ -119,11 +149,12 @@ Item {
   Timer { interval: 60000; running: true; repeat: true; onTriggered: grid.now = new Date() }
 
   function hourLabel(h) {
+    h = h % 24
     if (use24h) return (h < 10 ? "0" : "") + h + ":00"
     return (h % 12 || 12) + (h < 12 ? "am" : "pm")
   }
 
-  implicitHeight: header.height + allDay.height + scroller.height + Style.space(4)
+  implicitHeight: header.height + Style.space(4) + allDay.height + visibleHours * minHourHeight + 2 * pad
 
   // ---- Day headers: click one to open that day on its own.
   Row {
@@ -380,25 +411,62 @@ Item {
   // ---- The hour grid.
   Flickable {
     id: scroller
+    objectName: "hoursScroller"
     anchors.top: allDay.bottom
     anchors.topMargin: Style.space(4)
     width: grid.width
-    height: Math.min(grid.visibleHours, grid.hours.last - grid.hours.first) * grid.hourHeight
-    contentHeight: (grid.hours.last - grid.hours.first) * grid.hourHeight
+    height: Math.max(0, grid.height - y)
+    contentHeight: grid.hourCount * grid.hourHeight + 2 * grid.pad
     clip: true
     boundsBehavior: Flickable.StopAtBounds
 
+    // A resize keeps the same hour at the top (as near as the end of the day
+    // allows), whatever the new scale; until the grid is scrolled by hand, it
+    // keeps showing now (scrollToNow).
+    property real topHour: 0
+    property bool rescaling: false
+    property bool followsNow: false
+    onContentYChanged: {
+      if (rescaling) return
+      followsNow = false
+      if (grid.hourHeight > 0) topHour = contentY / grid.hourHeight
+    }
+    function showHour(hour) {
+      rescaling = true
+      topHour = hour
+      contentY = Math.max(0, Math.min(contentHeight - height, hour * grid.hourHeight))
+      rescaling = false
+    }
+    // Once every binding has the new size: the Flickable's own clamping in
+    // the meantime is not a scroll by hand.
+    function refit() {
+      rescaling = false
+      followsNow ? scrollToNow() : showHour(topHour)
+    }
+    onHeightChanged: { rescaling = true; Qt.callLater(refit) }
+    onContentHeightChanged: { rescaling = true; Qt.callLater(refit) }
+
+    // Today: the core hours while now is among them, else from an hour
+    // before now. Another week: the core hours.
     function scrollToNow() {
-      var focusHour = grid.days.indexOf(grid.todayKey) >= 0 ? grid.now.getHours() - 1 : 8
-      contentY = Math.max(0, Math.min(contentHeight - height, (focusHour - grid.hours.first) * grid.hourHeight))
+      var hour = grid.coreFirst
+      if (grid.days.indexOf(grid.todayKey) >= 0 && grid.hourHeight > 0) {
+        var now = grid.now.getHours() + grid.now.getMinutes() / 60
+        var shown = (height - 2 * grid.pad) / grid.hourHeight
+        if (now < grid.coreFirst + 0.5 || now > grid.coreFirst + shown - 1) hour = now - 1
+      }
+      showHour(Math.max(0, hour))
+      followsNow = true
     }
     Component.onCompleted: scrollToNow()
-    onContentHeightChanged: scrollToNow()
 
+    // The hours themselves, from the midnight line down: y here is minutes
+    // from midnight on the grid's scale, under the pad.
     Item {
       id: content
+      y: grid.pad
       width: scroller.width
-      height: scroller.contentHeight
+      height: grid.hourCount * grid.hourHeight
 
       // Behind the events, so a click on one still opens it. On an empty
       // slot it is Google Calendar's: the press sets the start, a drag down
@@ -411,7 +479,8 @@ Item {
         preventStealing: true
 
         // The day pressed (-1 for none), the press in the content, so the
-        // grid can scroll under the drag, and the pointer in the viewport.
+        // grid can scroll under the drag, and the pointer in the viewport,
+        // which the content sits pad below.
         property int column: -1
         property real pressY: 0
         property real viewY: 0
@@ -424,13 +493,13 @@ Item {
           if (!grid.canCreate || mouse.x < grid.gutter || col < 0 || col >= grid.days.length) { mouse.accepted = false; return }
           column = col
           pressY = mouse.y
-          viewY = mouse.y - scroller.contentY
+          viewY = mouse.y + grid.pad - scroller.contentY
           dragging = false
           range = null
         }
         onPositionChanged: function(mouse) {
           if (column < 0) return
-          viewY = mouse.y - scroller.contentY
+          viewY = mouse.y + grid.pad - scroller.contentY
           if (!dragging) {
             if (Math.abs(mouse.y - pressY) < Style.space(6)) return
             dragging = true
@@ -442,7 +511,7 @@ Item {
         function follow() {
           if (!dragging) return
           grid.dragViewY = viewY
-          range = Model.createRange(pressY, viewY + scroller.contentY, grid.hourHeight, grid.hours.first, grid.hours.last)
+          range = Model.createRange(pressY, viewY + scroller.contentY - grid.pad, grid.hourHeight, grid.hours.first, grid.hours.last)
         }
         onReleased: function(mouse) {
           var day = column >= 0 ? grid.days[column] : ""
@@ -461,13 +530,32 @@ Item {
         }
       }
 
-      // Hour lines and labels.
+      // The hours before and after the working ones, a shade darker in every
+      // day. Under the lines and the events; it takes no presses, so clicks
+      // still reach the hour grid beneath it.
       Repeater {
-        model: grid.hours.last - grid.hours.first
+        model: grid.shadeOffHours ? [[0, grid.coreFirst], [grid.coreLast, 24]] : []
+        Rectangle {
+          required property var modelData
+          objectName: "offHours"
+          x: grid.gutter
+          y: Math.round(modelData[0] * grid.hourHeight)
+          width: parent.width - grid.gutter
+          height: Math.round(modelData[1] * grid.hourHeight) - y
+          visible: height > 0
+          color: "black"
+          opacity: 0.14
+        }
+      }
+
+      // Hour lines and labels, midnight to midnight: the closing line too.
+      Repeater {
+        model: grid.hourCount + 1
 
         Item {
           required property int index
-          y: index * grid.hourHeight
+          // Whole pixels, so every hour line is as sharp as the next.
+          y: Math.round(index * grid.hourHeight)
           width: parent.width
           height: grid.hourHeight
 
@@ -475,7 +563,6 @@ Item {
             width: grid.gutter - Style.space(8)
             horizontalAlignment: Text.AlignRight
             y: -Style.space(6)
-            visible: index > 0
             textFormat: Text.PlainText
             text: grid.hourLabel(grid.hours.first + index)
             color: Qt.darker(grid.foreground, 1.9)
@@ -793,6 +880,7 @@ Item {
 
       // Now.
       Rectangle {
+        objectName: "nowLine"
         readonly property int col: grid.days.indexOf(grid.todayKey)
         readonly property real minutes: grid.now.getHours() * 60 + grid.now.getMinutes()
         visible: col >= 0 && minutes >= grid.hours.first * 60 && minutes <= grid.hours.last * 60

@@ -7,7 +7,7 @@
 const fs = require("fs")
 const path = require("path")
 const src = fs.readFileSync(path.join(__dirname, "..", "Model.js"), "utf8")
-const M = new Function(src + "; return { dayLayout, hourRange, wallMinutes, wallTime, draftLength, moveStart, dragTimes, keyForDate, minutesOf }")()
+const M = new Function(src + "; return { dayLayout, coreHours, slotMinute, wallMinutes, wallTime, draftLength, moveStart, dragTimes, keyForDate, minutesOf }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -35,8 +35,6 @@ eq(spans(M.dayLayout([ev("2026-11-01T07:30:00Z", "2026-11-01T08:30:00Z")], "2026
    "fall: 01:30 to the repeated 01:30 has no wall length, so it gets a quarter hour")
 eq(spans(M.dayLayout([ev("2026-11-02T04:00:00Z", "2026-11-02T08:00:00Z")], "2026-11-01")), [[1260, 1440]],
    "fall: an evening that runs past midnight ends at the bottom")
-eq(M.hourRange(["2026-11-01"], { "2026-11-01": [ev("2026-11-02T05:00:00Z", "2026-11-02T06:30:00Z")] }).last <= 24, true,
-   "fall: no 24:00 row")
 eq(M.wallMinutes(Date.parse("2026-11-02T07:00:00Z"), "2026-11-01"), 1440, "fall: the next midnight is the bottom")
 eq(M.draftLength({ date: "2026-11-01", endDate: "2026-11-01", from: "00:30", to: "02:30" }), 180,
    "fall: 00:30 to 02:30 lasts three hours")
@@ -59,6 +57,11 @@ t = M.dragTimes(Date.parse("2027-03-14T08:00:00Z"), Date.parse("2027-03-14T08:30
 eq(hm(t.end), "2027-03-14 04:00", "spring: an end at 01:30 stretched by two and a half grid hours lands on 04:00")
 t = M.dragTimes(Date.parse("2026-11-01T06:00:00Z"), Date.parse("2026-11-01T07:00:00Z"), 600, 0, "move")
 eq(hm(t.start), "2026-11-01 10:00", "fall: dragged ten grid hours down from 00:00 is 10:00")
+// A grown hour height over the fixed 00:00–24:00 grid maps clicks and drags on DST days cleanly.
+const grown = 53.5
+eq([M.slotMinute(11 * grown + 5, grown, 0, 24), M.slotMinute(23 * grown + 5, grown, 0, 24)], [660, 1380],
+   "grown hour height: clicks on 11:00 and 23:00 in the 00:00–24:00 grid")
+eq(M.coreHours(7, 21), { first: 7, last: 21 }, "coreHours: default working hours")
 
 if (failed) { console.log(failed + " failed"); process.exit(1) }
 console.log("all passed")

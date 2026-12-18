@@ -437,13 +437,29 @@ Item {
       onOpenEvent: function(ev) { layout.p.openEditor(ev) }
     }
 
+    // Opening the popup, Today and its key scroll to now. Once the days and
+    // the size have settled, so the scroll is measured on the grid shown.
+    Connections {
+      target: layout.p
+      function onShowNow() {
+        Qt.callLater(function() {
+          timeGrid.now = new Date()
+          timeGrid.scrollToNow()
+        })
+      }
+    }
+
     TimeGrid {
       id: timeGrid
       visible: layout.p && layout.p.isTimeView
       canCreate: layout.p ? layout.p.editableCalendars.length > 0 : false
-      width: parent.width
+      // All the height there is: the working hours grow into it, or scroll.
+      anchors.fill: parent
       days: layout.p ? Model.viewDays(layout.p.viewMode, layout.p.selectedKey, layout.p.weekStart, layout.p.daysCount) : []
       showMarks: layout.p ? layout.p.showMarks : false
+      coreFirst: layout.p ? layout.p.coreHours.first : 7
+      coreLast: layout.p ? layout.p.coreHours.last : 21
+      shadeOffHours: layout.p ? layout.p.showWorkingHours : false
       byDay: layout.p ? layout.p.eventIndex.byDay : ({})
       todayKey: layout.p ? layout.p.todayKey : ""
       // The week's selected day is where New puts an event; a day view or
@@ -452,8 +468,6 @@ Item {
       use24h: layout.p ? layout.p.use24h : false
       foreground: layout.fg
       fontFamily: layout.fontName
-      // As many hours as the space allows; the rest scroll.
-      visibleHours: Math.max(4, Math.floor((main.height - Style.space(34) - allDayRows * Style.space(20) - Style.space(14)) / hourHeight))
       onOpenEvent: function(ev) { layout.p.openEditor(ev) }
       onJoinEvent: function(url) { layout.p.openUrl(url) }
       onPickDay: function(key) { layout.p.openDay(key) }
@@ -530,11 +544,17 @@ Item {
         calendarRef: layout.p && layout.p.settingsOpen ? layout.p.defaultCalendar() : ""
         duration: layout.p ? layout.p.defaultDuration : 60
         showMarks: layout.p ? layout.p.showMarks : true
+        dayStart: layout.p ? layout.p.coreHours.first : 7
+        dayEnd: layout.p ? layout.p.coreHours.last : 21
+        showWorkingHours: layout.p ? layout.p.showWorkingHours : true
+        use24h: layout.p ? layout.p.use24h : true
         foreground: layout.fg
         fontFamily: layout.fontName
         onCalendarChosen: function(ref) { layout.p.setDefaultCalendar(ref) }
         onDurationChosen: function(minutes) { layout.p.setDefaultDuration(minutes) }
         onShowMarksChosen: function(on) { layout.p.setShowMarks(on) }
+        onHoursChosen: function(first, last) { layout.p.setCoreHours(first, last) }
+        onShowWorkingHoursChosen: function(on) { layout.p.setShowWorkingHours(on) }
         onDone: layout.p.closeSettings()
       }
     }

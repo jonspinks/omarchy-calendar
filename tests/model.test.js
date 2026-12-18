@@ -9,7 +9,8 @@ const M = new Function(src + "; return { parseClock, parseDateText, eventDraft, 
   " formatDayField, formatDayLong, viewDays, stepAnchor, rangeTitle, daysCount, notesHtml, meetingNotes," +
   " draftSnapshot, draftUnchanged, VIEWS, knownGuests, guestSuggestions, guestQuery, applyGuestPick, slotMinute, createRange," +
   " parseMeetingLinks, timeSlots, clockText, lengthLabel, draftLength, moveStart, draggable, dragTimes, dragArgs,"
-  + " sinceText, meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, dayLayout, dateOrder, eventMark }")()
+  + " sinceText, meetingLength, meetingLengthOptions, MEETING_LENGTHS, chipTime, coreHours, dayLayout, dateOrder, eventMark,"
+  + " hourOptions, coreWithStart, coreWithEnd }")()
 
 let failed = 0
 function eq(got, want, name) {
@@ -637,6 +638,19 @@ eq([{ response: "needsAction" }, { response: "tentative" }, { response: "tentati
     { response: "organizer", busy: false }, { response: "accepted", busy: true }, { response: "organizer" },
     { response: "needsAction", declined: true }, null].map(M.eventMark),
    ["waiting", "maybe", "maybe", "free", "", "", "", ""], "eventMark")
+
+// The hours a time grid fits to its height.
+eq([M.coreHours(), M.coreHours(6, 23), M.coreHours("8", "18"), M.coreHours(9, 11), M.coreHours(-1, 20), M.coreHours(5, 25), M.coreHours(7, "x")],
+   [{ first: 7, last: 21 }, { first: 6, last: 23 }, { first: 8, last: 18 }, { first: 7, last: 21 }, { first: 7, last: 21 },
+    { first: 7, last: 21 }, { first: 7, last: 21 }], "coreHours: 07:00 to 21:00 unless set to at least four hours of the day")
+
+// The working hours in the Settings sheet.
+eq([M.hourOptions(0, 2, true).map(o => o.label), M.hourOptions(23, 24, false).map(o => o.label), M.hourOptions(20, 24, true).map(o => o.value)],
+   [["00:00", "01:00", "02:00"], ["11:00 pm", "midnight"], ["20", "21", "22", "23", "24"]], "hourOptions")
+eq([M.coreWithStart({ first: 7, last: 21 }, 9), M.coreWithStart({ first: 7, last: 21 }, 19), M.coreWithStart({ first: 7, last: 21 }, 20)],
+   [{ first: 9, last: 21 }, { first: 19, last: 23 }, { first: 20, last: 24 }], "coreWithStart: the end moves along to keep four hours")
+eq([M.coreWithEnd({ first: 7, last: 21 }, 17), M.coreWithEnd({ first: 7, last: 21 }, 9), M.coreWithEnd({ first: 7, last: 21 }, 4)],
+   [{ first: 7, last: 17 }, { first: 5, last: 9 }, { first: 0, last: 4 }], "coreWithEnd: the start moves back to keep four hours")
 
 if (failed) { console.log(failed + " failed"); process.exit(1) }
 console.log("all passed")

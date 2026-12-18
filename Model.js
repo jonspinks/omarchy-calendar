@@ -717,17 +717,16 @@ function dayLayout(events, dayKey) {
   return blocks
 }
 
-// The hours a time grid shows: at least 7am to 8pm, widened to fit any event.
-function hourRange(dayKeys, byDay) {
-  var first = 7, last = 20
-  for (var i = 0; i < dayKeys.length; i++) {
-    var blocks = dayLayout(byDay[dayKeys[i]] || [], dayKeys[i])
-    for (var j = 0; j < blocks.length; j++) {
-      first = Math.min(first, Math.floor(blocks[j].top / 60))
-      last = Math.max(last, Math.ceil(blocks[j].bottom / 60))
-    }
-  }
-  return { first: first, last: last }
+// The core hours a time grid fits to its height ("dayStart" and "dayEnd" in
+// shell.json, whole hours): 07:00 to 21:00 unless both are set and leave at
+// least four hours between them. The rest of the day is there by scrolling.
+function coreHours(start, end) {
+  var a = Number(start), b = Number(end)
+  if (start === undefined || start === null || start === "" || end === undefined || end === null || end === ""
+      || !isFinite(a) || !isFinite(b)) return { first: 7, last: 21 }
+  a = Math.round(a); b = Math.round(b)
+  if (a < 0 || b > 24 || b - a < 4) return { first: 7, last: 21 }
+  return { first: a, last: b }
 }
 
 // How an event is marked in the views, when marks are on ("eventMarks"):
@@ -741,6 +740,25 @@ function eventMark(row) {
   if (row.response === "tentative") return "maybe"
   if (row.busy === false) return "free"
   return ""
+}
+
+// The Settings sheet's choices for the core hours: whole hours from..to, as
+// the clock writes them ("07:00" or "7:00 am"), midnight at the end as 24:00.
+function hourOptions(from, to, use24h) {
+  var out = []
+  for (var h = from; h <= to; h++)
+    out.push({ value: String(h), label: h === 24 ? (use24h ? "24:00" : "midnight") : clockText(h * 60, use24h) })
+  return out
+}
+
+// A new start (or end) for the core hours, the other end moved along when
+// they'd be under the four hours apart coreHours insists on.
+function coreWithStart(core, first) {
+  return { first: first, last: Math.min(24, Math.max(core.last, first + 4)) }
+}
+
+function coreWithEnd(core, last) {
+  return { first: Math.max(0, Math.min(core.first, last - 4)), last: last }
 }
 
 // How a day is marked, the same in every view: today in a filled accent
@@ -1492,7 +1510,7 @@ if (typeof module !== "undefined") {
     stepAnchor: stepAnchor,
     rangeTitle: rangeTitle,
     dayLayout: dayLayout,
-    hourRange: hourRange,
+    coreHours: coreHours,
     busyLevel: busyLevel,
     reminderTimes: reminderTimes,
     dueReminders: dueReminders,
