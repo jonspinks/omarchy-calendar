@@ -108,7 +108,10 @@ function apply(state, ev, multiLine) {
 
 // ---- QML glue
 
-var history = new WeakMap()
+// A Map, not a WeakMap: under Qt 6.12 a WeakMap handed back an entry whose memory
+// was already freed, and the next key crashed the shell. The fields it holds on
+// to are made with the panel and last as long as it does.
+var history = new Map()
 
 // A field's undo and redo. They hold only edits made here, to the text the
 // field has now: if anything else replaced its text since (a new draft

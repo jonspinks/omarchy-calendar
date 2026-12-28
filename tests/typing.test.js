@@ -56,6 +56,10 @@ eq(T.apply(at("a", 1), key(0x01000012), false), null, "Left arrow stays with the
 // Several lines: Enter breaks the line.
 eq(T.apply(at("Agenda", 6), key(T.KEY_RETURN, 0, "\r"), true), { text: "Agenda\n", cursor: 7 }, "Enter in notes")
 
+// Qt 6.12's WeakMap can crash the shell on the next key; node's is fine, so only
+// the source can be checked here.
+eq(/^var history = new Map\(\)$/m.test(src), true, "what a field remembers is kept in a Map")
+
 // What a paste may insert.
 eq(T.clean("a\r\nb\u0007c", true), "a\nbc", "notes keep line breaks, drop control characters")
 eq(T.clean("one\ntwo\r\nthree", false), "one two three", "one-line fields join lines")
