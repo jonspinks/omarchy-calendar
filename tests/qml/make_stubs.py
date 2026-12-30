@@ -167,6 +167,10 @@ def main(out):
             body = [l for l in body if not re.search(r"property \S+ (padding|topPadding|rightPadding|bottomPadding|leftPadding)\b", l)] + [
                 "  property real padding: 0", "  property real topPadding: 0", "  property real rightPadding: 0",
                 "  property real bottomPadding: 0", "  property real leftPadding: 0"]
+        if name == "Dropdown":
+            # What a pick does in the shell's own: it writes `value` itself, and
+            # a binding to it ends there.
+            body.append("  function pick(v) { value = v; changed(v) }")
         if root == "ToolTip":
             body = [l for l in body if not re.search(r"property \S+ (text|delay|timeout|visible)\b", l)]
         write(f"{out}/qs/Ui/{name}.qml", imports + f"{root} {{\n" + "\n".join(body) + "\n}\n")

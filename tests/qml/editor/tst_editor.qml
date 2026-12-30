@@ -179,6 +179,28 @@ Item {
       compare(editor.collect().invite, "amy@example.com")
     }
 
+    // Once a calendar had been picked by hand, every event after it said that
+    // one, while it was in, or went to, another.
+    function test_each_event_shows_its_own_calendar() {
+      editor.event = null
+      editor.draft = Model.newDraft("2026-11-12", new Date(2026, 10, 11, 9, 0), "R/main")
+      wait(0)
+      var picker = findChild(editor, "calendarPicker")
+      compare(picker.value, "R/main")
+      picker.pick("G/c")
+      picker.pick("R/main")
+      wait(0)
+      compare([picker.value, editor.collect().calendar], ["R/main", "R/main"])
+      root.close()
+      show(root.existing("A", "Another"))
+      compare([picker.value, editor.collect().calendar], ["G/c", "G/c"])
+      // And a new one says where it will really go.
+      root.close()
+      editor.draft = Model.newDraft("2026-11-12", new Date(2026, 10, 11, 9, 0), "R/main")
+      wait(0)
+      compare([picker.value, editor.collect().calendar], ["R/main", "R/main"])
+    }
+
     function test_new_event_fields_are_read_only_and_typed() {
       editor.event = null
       editor.draft = Model.newDraft("2026-11-12", new Date(2026, 10, 11, 9, 0), "G/c")
