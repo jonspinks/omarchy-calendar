@@ -50,14 +50,14 @@ Item {
     Caption { text: "SETTINGS" }
 
     Caption { topPadding: Style.space(6); text: "CALENDAR FOR NEW EVENTS" }
-    Dropdown {
+    Picker {
       id: calendarPicker
       objectName: "calendarPicker"
       visible: sheet.calendars.length > 0
       width: parent.width
       showLabel: false
       options: sheet.calendars
-      value: sheet.calendarRef
+      current: sheet.calendarRef
       foreground: sheet.foreground
       fontFamily: sheet.fontFamily
       onChanged: function(v) { if (v !== sheet.calendarRef) sheet.calendarChosen(v) }
@@ -71,13 +71,13 @@ Item {
     }
 
     Caption { topPadding: Style.space(6); text: "MEETING LENGTH" }
-    Dropdown {
+    Picker {
       id: durationPicker
       objectName: "durationPicker"
       width: parent.width
       showLabel: false
       options: Model.meetingLengthOptions()
-      value: String(Model.meetingLength(sheet.duration))
+      current: String(Model.meetingLength(sheet.duration))
       foreground: sheet.foreground
       fontFamily: sheet.fontFamily
       onChanged: function(v) {
@@ -98,13 +98,13 @@ Item {
     Row {
       width: parent.width
       spacing: Style.space(8)
-      Dropdown {
+      Picker {
         id: startPicker
         objectName: "startPicker"
         width: (parent.width - toLabel.width - 2 * parent.spacing) / 2
         showLabel: false
         options: Model.hourOptions(0, 20, sheet.use24h)
-        value: String(sheet.dayStart)
+        current: String(sheet.dayStart)
         foreground: sheet.foreground
         fontFamily: sheet.fontFamily
         onChanged: function(v) {
@@ -118,13 +118,13 @@ Item {
         font.letterSpacing: 0
         text: "to"
       }
-      Dropdown {
+      Picker {
         id: endPicker
         objectName: "endPicker"
         width: startPicker.width
         showLabel: false
         options: Model.hourOptions(4, 24, sheet.use24h)
-        value: String(sheet.dayEnd)
+        current: String(sheet.dayEnd)
         foreground: sheet.foreground
         fontFamily: sheet.fontFamily
         onChanged: function(v) {

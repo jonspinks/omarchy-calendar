@@ -73,6 +73,14 @@ Item {
       compare(root.durationsChosen, [90])
     }
 
+    function test_a_pick_does_not_outlive_the_setting() {
+      child("calendarPicker").pick("M/home")
+      sheet.calendarRef = "M/home"
+      sheet.calendarRef = "G/work"
+      wait(0)
+      compare(child("calendarPicker").value, "G/work")
+    }
+
     function test_the_same_value_again_is_no_change() {
       child("calendarPicker").changed("G/work")
       child("durationPicker").changed("60")

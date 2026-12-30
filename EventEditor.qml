@@ -573,12 +573,13 @@ Item {
 
     // Which calendar: chosen for a new event or one you organise, shown for
     // the rest (an invitation, a repeating event).
-    Dropdown {
+    Picker {
+      objectName: "calendarPicker"
       visible: editor.creating || editor.movable
       width: parent.width
       showLabel: false
       options: editor.calendars
-      value: editor.calendarRef
+      current: editor.calendarRef
       foreground: editor.foreground
       fontFamily: editor.fontFamily
       onChanged: function(v) { editor.calendarRef = v }
