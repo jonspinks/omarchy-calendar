@@ -35,6 +35,7 @@ class Move(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.calls = []
+        self.headers = []
         self.remote_etag = '"1"'
         self.patches = [mock.patch.object(sync, "CACHE", self.dir),
                         mock.patch.object(sync, "LOCK", os.path.join(self.dir, "lock")),
@@ -62,7 +63,12 @@ class Move(unittest.TestCase):
             return json.load(f)["events"]
 
     def send(self, method, url, tok, body, headers=None):
+        headers = headers or {}
         self.calls.append((method, url, body))
+        self.headers.append(headers)
+        # What Google does with If-Match: 412, and nothing is written.
+        if headers.get("If-Match") not in (None, self.remote_etag):
+            raise auth.Conflict(auth.CONFLICT_MSG)
         if method == "GET" and "googleapis.com" in url:
             return {"etag": self.remote_etag}
         if "/move?" in url:
@@ -83,7 +89,26 @@ class Move(unittest.TestCase):
         method, url, _ = self.calls[0]
         self.assertEqual(method, "POST")
         self.assertIn("/calendars/primary/events/ev1/move?destination=family&sendUpdates=none", url)
+        self.assertEqual(self.headers[0].get("If-Match"), '"1"')
         self.assertEqual(sorted(self.state("P")), ["P/family/ev1"])
+
+    def test_a_stale_google_move_is_refused(self):
+        # The editor opened etag "1". The event has since become "9".
+        # The move must not relocate that newer copy.
+        self.remote_etag = '"9"'
+        with self.assertRaisesRegex(auth.Conflict, "close it and open it again"):
+            edit.move("P/primary/ev1", "P/family", etag='"1"')
+        self.assertEqual([c[0] for c in self.calls], ["POST"])
+        self.assertEqual(self.headers[0].get("If-Match"), '"1"')
+        self.assertEqual(sorted(self.state("P")), ["P/primary/ev1"])
+
+    def test_a_google_move_with_no_etag_is_refused(self):
+        # No version to send means the provider cannot honor a condition,
+        # so the move is not attempted.
+        self.write("P", GCALS, [event("P", "primary", "ev1", etag="")])
+        with self.assertRaisesRegex(edit.EditError, "no version"):
+            edit.move("P/primary/ev1", "P/family")
+        self.assertEqual(self.calls, [])
 
     def test_to_another_account_is_a_copy_then_a_delete(self):
         guests = [{"email": "me@example.com", "organizer": True, "me": True},

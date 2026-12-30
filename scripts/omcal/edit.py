@@ -6,9 +6,11 @@ change, stops before anything is sent. A write that succeeds is applied to the
 local copy at once, so the widget shows it without waiting, and a sync then
 brings back the provider's own version.
 
-Writes that replace a field wholesale carry the provider's version stamp
-(Google's etag as If-Match), so a change made elsewhere since the event was
-read is never overwritten: the write fails with Conflict instead.
+Writes that replace a field wholesale, and a move onto another calendar,
+carry the provider's version stamp (Google's etag as If-Match), so a change
+made elsewhere since the event was read is never overwritten: the write fails
+with Conflict instead. A move the provider cannot condition on that stamp is
+refused, not applied to whatever the event happens to be now.
 
 CalDAV accounts (Fastmail) go through davedit.py: the same checks here, then
 the event's resource is read, patched and written back with its ETag.
@@ -411,8 +413,11 @@ def move(uid, ref, etag=None):
 
     Within one Google account it is Google's own move, and within one CalDAV
     account WebDAV MOVE: the event keeps its id, its guests and their
-    answers, and everything else in it (alarms, time zones...). Everywhere
-    else (Microsoft has no move, accounts can't hand events to each other,
+    answers, and everything else in it (alarms, time zones...). Both carry
+    the editor's etag as If-Match. Google's events.move has no version
+    parameter of its own, so a move with no etag to send is refused: there
+    is then no condition for the provider to honor. Everywhere else
+    (Microsoft has no move, accounts can't hand events to each other,
     and a CalDAV server may refuse MOVE) it is copied into the new calendar
     and then deleted from the old one: guests get a new invitation and a
     cancellation, and the notes go across as plain text. A repeating event
@@ -432,9 +437,16 @@ def move(uid, ref, etag=None):
         raise EditError("a repeating event can't move to another calendar from here")
     if a["provider"] == "google" and ta["name"] == a["name"]:
         from . import google
+        # The move itself has to carry the version the editor opened. With
+        # no etag there is nothing for Google to check, so the move is
+        # refused rather than applied to a copy that may have changed since.
+        guard = e.get("etag")
+        if not guard:
+            raise EditError("this event has no version to check, so it can't move until the calendar syncs")
         tok = token(a)
         ev = auth.send_json("POST", GOOGLE + "/calendars/%s/events/%s/move?destination=%s&sendUpdates=none"
-                            % (q(e["calendar"]), q(eid), q(tcal["id"])), tok, None)
+                            % (q(e["calendar"]), q(eid), q(tcal["id"])), tok, None,
+                            {"If-Match": guard})
         new = google.normalise(a["name"], tcal, ev)
         with sync.locked():
             st = sync.read_json(path, {"events": {}})
