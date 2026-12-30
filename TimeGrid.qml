@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -24,10 +25,10 @@ Item {
   // Ringed in the header, as in the month views (Model.dayMark); "" for none.
   property string selectedKey: ""
   property bool use24h: false
-  property color foreground: Color.foreground
+  property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
   // The colour a new event is drawn in while it is dragged out.
-  property color newColor: Color.accent
+  property color newColor: Commons.Color.accent
   // False when no calendar can take a new event: a press in the empty hours
   // then does nothing, the drag preview included.
   property bool canCreate: true
@@ -174,7 +175,7 @@ Item {
         width: grid.colWidth
         height: header.height
         radius: Style.cornerRadius
-        color: headMouse.containsMouse ? Style.hoverFillFor(grid.foreground, Color.accent) : "transparent"
+        color: headMouse.containsMouse ? Style.hoverFillFor(grid.foreground, Commons.Color.accent) : "transparent"
 
         Column {
           anchors.centerIn: parent
@@ -195,15 +196,15 @@ Item {
             width: Math.max(height, dateText.implicitWidth + Style.space(8))
             height: Style.space(20)
             radius: height / 2
-            color: head.mark === "today" ? Color.accent : "transparent"
+            color: head.mark === "today" ? Commons.Color.accent : "transparent"
             border.width: head.mark === "selected" ? Math.max(1, Style.space(1.5)) : 0
-            border.color: Color.accent
+            border.color: Commons.Color.accent
             Text {
               id: dateText
               anchors.centerIn: parent
               textFormat: Text.PlainText
               text: head.date.getDate()
-              color: head.mark === "today" ? Color.background : grid.foreground
+              color: head.mark === "today" ? Commons.Color.background : grid.foreground
               font.family: grid.fontFamily
               font.pixelSize: Style.font.body
               font.bold: head.mark !== ""
@@ -298,7 +299,7 @@ Item {
           width: parent.width - Style.space(3)
           height: Style.space(16)
           radius: Style.cornerRadius
-          color: moreMouse.containsMouse ? Style.hoverFillFor(grid.foreground, Color.accent) : "transparent"
+          color: moreMouse.containsMouse ? Style.hoverFillFor(grid.foreground, Commons.Color.accent) : "transparent"
 
           Text {
             anchors.fill: parent
@@ -338,10 +339,10 @@ Item {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    readonly property var popupBorderSpec: Border.localOrSurfaceSpec("popups", "border", Color.popups.border, Color.popups.border, Style.normalBorderWidth)
+    readonly property var popupBorderSpec: Border.localOrSurfaceSpec("popups", "border", Commons.Color.popups.border, Commons.Color.popups.border, Style.normalBorderWidth)
 
     background: BorderSurface {
-      color: Color.popups.background
+      color: Commons.Color.popups.background
       borderSpec: morePopup.popupBorderSpec
       radius: Style.cornerRadius
     }
@@ -809,7 +810,7 @@ Item {
                 anchors.margins: Style.space(3)
                 textFormat: Text.PlainText
                 text: "󰕧"
-                color: joinMouse.containsMouse ? Style.hoverStateColor(grid.foreground, Color.accent) : grid.foreground
+                color: joinMouse.containsMouse ? Style.hoverStateColor(grid.foreground, Commons.Color.accent) : grid.foreground
                 font.family: grid.fontFamily
                 font.pixelSize: Style.font.body
 
@@ -888,7 +889,7 @@ Item {
         y: (minutes - grid.hours.first * 60) / 60 * grid.hourHeight
         width: grid.colWidth
         height: Style.space(2)
-        color: Color.urgent
+        color: Commons.Color.urgent
       }
     }
   }

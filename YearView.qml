@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -17,7 +18,7 @@ Item {
   property string selectedKey: ""
   property int weekStart: 1
   property real fitHeight: 0
-  property color foreground: Color.foreground
+  property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
 
   signal pickDay(string key)
@@ -70,7 +71,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: year.monthNames[month.index]
-            color: month.current ? Color.accent : titleMouse.containsMouse ? Style.hoverStateColor(year.foreground, Color.accent) : year.foreground
+            color: month.current ? Commons.Color.accent : titleMouse.containsMouse ? Style.hoverStateColor(year.foreground, Commons.Color.accent) : year.foreground
             font.family: year.fontFamily
             font.pixelSize: Math.max(Style.font.bodySmall, Math.min(Style.font.body, year.cell * 0.55))
             font.bold: true
@@ -136,12 +137,12 @@ Item {
                   width: year.cell - Math.max(2, Style.space(3))
                   height: width
                   radius: width / 2
-                  color: day.mark === "today" ? Color.accent
-                       : day.busy ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, [0, 0.16, 0.30, 0.48][day.busy])
-                       : dayMouse.containsMouse ? Style.hoverFillFor(year.foreground, Color.accent) : "transparent"
+                  color: day.mark === "today" ? Commons.Color.accent
+                       : day.busy ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, [0, 0.16, 0.30, 0.48][day.busy])
+                       : dayMouse.containsMouse ? Style.hoverFillFor(year.foreground, Commons.Color.accent) : "transparent"
                   border.width: day.mark === "selected" ? Math.max(1, Style.space(1.5))
                               : dayMouse.containsMouse && day.busy ? Style.spacing.hairline : 0
-                  border.color: day.selected ? Color.accent : year.foreground
+                  border.color: day.selected ? Commons.Color.accent : year.foreground
                 }
 
                 Text {
@@ -149,7 +150,7 @@ Item {
                   visible: day.modelData.inMonth
                   textFormat: Text.PlainText
                   text: day.modelData.day
-                  color: day.modelData.today ? Color.background
+                  color: day.modelData.today ? Commons.Color.background
                        : day.modelData.weekend ? Qt.darker(year.foreground, 1.45) : year.foreground
                   font.family: year.fontFamily
                   font.pixelSize: Math.max(Style.font.caption * 0.9, Math.min(Style.font.bodySmall, year.cell * 0.42))

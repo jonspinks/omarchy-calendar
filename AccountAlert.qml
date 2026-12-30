@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -11,7 +12,7 @@ Rectangle {
   id: alert
 
   property var account: ({})
-  property color foreground: Color.foreground
+  property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
   property bool use24h: true
   property date now: new Date()
@@ -20,7 +21,7 @@ Rectangle {
   signal retry()
 
   readonly property bool needsSignin: account.status === "signin"
-  readonly property color tint: needsSignin || account.status === "error" ? Color.urgent : foreground
+  readonly property color tint: needsSignin || account.status === "error" ? Commons.Color.urgent : foreground
 
   readonly property string headline: {
     var name = account.name || "An account"
@@ -69,7 +70,7 @@ Rectangle {
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
         text: alert.headline
-        color: alert.needsSignin ? Color.urgent : alert.foreground
+        color: alert.needsSignin ? Commons.Color.urgent : alert.foreground
         font.family: alert.fontFamily
         font.pixelSize: Style.font.body
         font.bold: true
@@ -98,7 +99,7 @@ Rectangle {
         iconText: "󰍂"
         text: "Sign in"
         tooltipText: "Sign " + (alert.account.name || "") + " in again (opens a terminal and your browser)"
-        foreground: Color.urgent
+        foreground: Commons.Color.urgent
         fontFamily: alert.fontFamily
         onClicked: alert.signIn(alert.account.name)
       }

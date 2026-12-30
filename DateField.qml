@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -16,11 +17,11 @@ Item {
   property int weekStart: 1
   property var byDay: ({})
   property bool readOnly: false
-  property color foreground: Color.foreground
+  property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
-  // The parent passes these. Reading Color.accent from this file comes back
-  // empty (the name clashes once a popup is in the tree), and the calendar
-  // then paints as a white card.
+  // The parent passes these. Reading the unqualified Color.accent from this
+  // file comes back empty once a popup is in the tree (Qt's Color shadows
+  // it), and the calendar then paints as a white card.
   property color accent: foreground
   property color ink: foreground
   property color popupBackground: foreground

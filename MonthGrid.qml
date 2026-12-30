@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -19,7 +20,7 @@ Item {
   property bool use24h: false
   // Model.eventMark on the chips ("eventMarks": false turns it off).
   property bool showMarks: false
-  property color foreground: Color.foreground
+  property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
 
   signal pickDay(string key)
@@ -84,8 +85,8 @@ Item {
           readonly property int shown: overflow ? Math.max(0, month.fits - 1) : events.length
           width: month.colWidth
           height: month.rowHeight
-          color: selected ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.10)
-               : cellMouse.containsMouse ? Style.hoverFillFor(month.foreground, Color.accent) : "transparent"
+          color: selected ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.10)
+               : cellMouse.containsMouse ? Style.hoverFillFor(month.foreground, Commons.Color.accent) : "transparent"
 
           // Hairline grid: the top and left of every cell.
           Rectangle { width: parent.width; height: Style.spacing.hairline; color: month.foreground; opacity: 0.08 }
@@ -109,9 +110,9 @@ Item {
             width: Math.max(Style.space(20), dayText.implicitWidth + Style.space(8))
             height: Style.space(18)
             radius: height / 2
-            color: cell.mark === "today" ? Color.accent : "transparent"
+            color: cell.mark === "today" ? Commons.Color.accent : "transparent"
             border.width: cell.mark === "selected" ? Math.max(1, Style.space(1.5)) : 0
-            border.color: Color.accent
+            border.color: Commons.Color.accent
 
             Text {
               id: dayText
@@ -120,7 +121,7 @@ Item {
               text: cell.modelData.day === 1
                     ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Model.keyToDate(cell.modelData.key).getMonth()] + " 1"
                     : cell.modelData.day
-              color: cell.modelData.today ? Color.background
+              color: cell.modelData.today ? Commons.Color.background
                    : !cell.modelData.inMonth ? Qt.darker(month.foreground, 2.2)
                    : cell.modelData.weekend ? Qt.darker(month.foreground, 1.35) : month.foreground
               font.family: month.fontFamily
@@ -154,7 +155,7 @@ Item {
                 radius: Style.cornerRadius
                 color: chip.modelData.allDay
                        ? Qt.rgba(Qt.color(chip.modelData.color).r, Qt.color(chip.modelData.color).g, Qt.color(chip.modelData.color).b, allDayAlpha)
-                       : chipMouse.containsMouse ? Style.hoverFillFor(month.foreground, Color.accent) : "transparent"
+                       : chipMouse.containsMouse ? Style.hoverFillFor(month.foreground, Commons.Color.accent) : "transparent"
                 border.width: chip.modelData.allDay && mark === "waiting" ? Style.normalBorderWidth : 0
                 border.color: chip.modelData.color
                 opacity: chip.modelData.declined ? 0.5 : 1
@@ -216,7 +217,7 @@ Item {
               width: parent.width
               height: month.chipHeight
               radius: Style.cornerRadius
-              color: moreMouse.containsMouse ? Style.hoverFillFor(month.foreground, Color.accent) : "transparent"
+              color: moreMouse.containsMouse ? Style.hoverFillFor(month.foreground, Commons.Color.accent) : "transparent"
 
               Text {
                 anchors.verticalCenter: parent.verticalCenter

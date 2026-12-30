@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -15,7 +16,7 @@ Item {
 
   property var p: null
 
-  readonly property color fg: p ? p.contentForeground : Color.foreground
+  readonly property color fg: p ? p.contentForeground : Commons.Color.foreground
   readonly property string fontName: p ? p.contentFontFamily : Style.font.family
   readonly property int railWidth: Style.space(236)
   readonly property int gap: Style.space(14)
@@ -120,7 +121,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         iconText: "󰒓"
         tooltipText: "Settings (,)"
-        foreground: layout.p && layout.p.settingsOpen ? Color.accent : layout.fg
+        foreground: layout.p && layout.p.settingsOpen ? Commons.Color.accent : layout.fg
         fontFamily: layout.fontName
         onClicked: layout.p.settingsOpen ? layout.p.closeSettings() : layout.p.openSettings()
       }
@@ -141,7 +142,7 @@ Item {
         iconText: "󰐕"
         text: "New"
         tooltipText: "New event on the selected day (n)"
-        foreground: Color.accent
+        foreground: Commons.Color.accent
         fontFamily: layout.fontName
         onClicked: layout.p.newEvent()
       }
@@ -190,10 +191,10 @@ Item {
         height: nextColumn.implicitHeight + Style.space(20)
         radius: Math.max(Style.cornerRadius, Style.space(6))
         color: n && (n.live || n.soon)
-               ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.14)
+               ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.14)
                : Qt.rgba(layout.fg.r, layout.fg.g, layout.fg.b, nextMouse.containsMouse && n ? 0.08 : 0.05)
         border.width: Style.spacing.hairline
-        border.color: n && (n.live || n.soon) ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.5)
+        border.color: n && (n.live || n.soon) ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.5)
                                               : Qt.rgba(layout.fg.r, layout.fg.g, layout.fg.b, 0.1)
 
         MouseArea {
@@ -214,7 +215,7 @@ Item {
           Text {
             textFormat: Text.PlainText
             text: nextCard.n && nextCard.n.live ? "NOW" : "NEXT UP"
-            color: nextCard.n && (nextCard.n.live || nextCard.n.soon) ? Color.accent : Qt.darker(layout.fg, 1.5)
+            color: nextCard.n && (nextCard.n.live || nextCard.n.soon) ? Commons.Color.accent : Qt.darker(layout.fg, 1.5)
             font.family: layout.fontName
             font.pixelSize: Style.font.caption
             font.letterSpacing: 1
@@ -255,7 +256,7 @@ Item {
               bordered: true
               iconText: "󰕧"
               text: "Join"
-              foreground: nextCard.n && (nextCard.n.live || nextCard.n.soon) ? Color.accent : layout.fg
+              foreground: nextCard.n && (nextCard.n.live || nextCard.n.soon) ? Commons.Color.accent : layout.fg
               fontFamily: layout.fontName
               onClicked: layout.p.openUrl(nextCard.n.event.join.url)
             }
@@ -331,7 +332,7 @@ Item {
                       ? "  ·  " + (calRow.account.status === "signin" ? "sign-in needed"
                                    : calRow.account.status === "offline" ? "offline"
                                    : "couldn't sync" + (calRow.account.error ? ": " + calRow.account.error : "")) : "")
-                color: calRow.account.status && calRow.account.status !== "ok" ? Color.urgent : Qt.darker(layout.fg, 1.25)
+                color: calRow.account.status && calRow.account.status !== "ok" ? Commons.Color.urgent : Qt.darker(layout.fg, 1.25)
                 font.family: layout.fontName
                 font.pixelSize: Style.font.caption
                 font.bold: true
@@ -342,7 +343,7 @@ Item {
               width: parent.width
               height: Style.space(24)
               radius: Style.cornerRadius
-              color: calMouse.containsMouse ? Style.hoverFillFor(layout.fg, Color.accent) : "transparent"
+              color: calMouse.containsMouse ? Style.hoverFillFor(layout.fg, Commons.Color.accent) : "transparent"
 
               // A filled swatch is shown, an outline is hidden.
               Rectangle {
@@ -362,7 +363,7 @@ Item {
                   anchors.centerIn: parent
                   textFormat: Text.PlainText
                   text: "󰄬"
-                  color: Color.background
+                  color: Commons.Color.background
                   font.family: layout.fontName
                   font.pixelSize: Style.font.caption * 0.9
                 }
@@ -377,7 +378,7 @@ Item {
                 textFormat: Text.PlainText
                 text: calRow.pending ? calRow.modelData.name + "  …" : calRow.modelData.name
                 // A calendar the last sync couldn't read (its old events stay).
-                color: calRow.modelData.error ? Color.urgent : calRow.modelData.shown ? layout.fg : Qt.darker(layout.fg, 1.8)
+                color: calRow.modelData.error ? Commons.Color.urgent : calRow.modelData.shown ? layout.fg : Qt.darker(layout.fg, 1.8)
                 font.family: layout.fontName
                 font.pixelSize: Style.font.bodySmall
               }
@@ -475,7 +476,7 @@ Item {
       // Where a new event will go: drawn in that calendar's colour as it is dragged out.
       newColor: {
         var cal = layout.p ? layout.p.eventIndex.calendars[layout.p.defaultCalendar()] : null
-        return cal ? cal.color : Color.accent
+        return cal ? cal.color : Commons.Color.accent
       }
       writingUid: layout.p ? layout.p.writingUid : ""
       onMoveEvent: function(ev, startMs, endMs) { layout.p.moveEvent(ev, startMs, endMs) }
@@ -503,7 +504,7 @@ Item {
   Rectangle {
     visible: layout.p && (layout.p.editorOpen || layout.p.settingsOpen)
     anchors.fill: main
-    color: Color.popups.background
+    color: Commons.Color.popups.background
     opacity: 0.45
     MouseArea {
       anchors.fill: parent
@@ -522,7 +523,7 @@ Item {
     anchors.bottom: main.bottom
     anchors.right: main.right
     width: Math.min(main.width, Style.space(440))
-    color: Color.popups.background
+    color: Commons.Color.popups.background
     border.width: Style.spacing.hairline
     border.color: Qt.rgba(layout.fg.r, layout.fg.g, layout.fg.b, 0.15)
     radius: Style.cornerRadius
@@ -567,7 +568,7 @@ Item {
     anchors.bottom: main.bottom
     anchors.right: main.right
     width: Math.min(main.width, Style.space(440))
-    color: Color.popups.background
+    color: Commons.Color.popups.background
     border.width: Style.spacing.hairline
     border.color: Qt.rgba(layout.fg.r, layout.fg.g, layout.fg.b, 0.15)
     radius: Style.cornerRadius

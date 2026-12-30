@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -18,7 +19,7 @@ Item {
   property bool readOnly: false
   // Minutes after midnight of the start, for end-time lengths. -1: none.
   property int since: -1
-  property color foreground: Color.foreground
+  property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
   property color accent: foreground
   property color popupBackground: foreground

@@ -3,6 +3,7 @@ import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 import "Typing.js" as Typing
@@ -26,13 +27,13 @@ Item {
   // expanded one.
   property bool showGuests: true
   property string error: ""
-  property color foreground: Color.foreground
+  property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
   // Handed to the date popup. DateField cannot read these off Color itself.
-  readonly property color themeAccent: Color.accent
-  readonly property color themeInk: Color.background
-  readonly property color themePopupBg: Color.popups.background
-  readonly property color themePopupEdge: Color.popups.border
+  readonly property color themeAccent: Commons.Color.accent
+  readonly property color themeInk: Commons.Color.background
+  readonly property color themePopupBg: Commons.Color.popups.background
+  readonly property color themePopupEdge: Commons.Color.popups.border
 
   signal save(var draft)
   signal cancel()
@@ -328,8 +329,8 @@ Item {
   }
 
   function answerColor(response) {
-    return response === "accepted" ? Color.accent
-         : response === "declined" ? Color.urgent
+    return response === "accepted" ? Commons.Color.accent
+         : response === "declined" ? Commons.Color.urgent
          : response === "tentative" ? editor.foreground
          : Qt.darker(editor.foreground, 1.5)
   }
@@ -832,7 +833,7 @@ Item {
             width: Style.space(22)
             textFormat: Text.PlainText
             text: editor.answerIcon(guestRow.modelData)
-            color: guestRow.modelData.pending === "add" ? Color.accent : editor.answerColor(guestRow.modelData.response)
+            color: guestRow.modelData.pending === "add" ? Commons.Color.accent : editor.answerColor(guestRow.modelData.response)
             font.family: editor.fontFamily
             font.pixelSize: Style.font.iconSmall
           }
@@ -874,7 +875,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: guestRow.removing ? "Take off" : guestRow.modelData.answer
-            color: guestRow.modelData.pending ? Color.accent : editor.answerColor(guestRow.modelData.response)
+            color: guestRow.modelData.pending ? Commons.Color.accent : editor.answerColor(guestRow.modelData.response)
             font.family: editor.fontFamily
             font.pixelSize: Style.font.bodySmall
           }
@@ -988,7 +989,7 @@ Item {
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
         text: editor.guestError
-        color: Color.urgent
+        color: Commons.Color.urgent
         font.family: editor.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
@@ -1070,7 +1071,7 @@ Item {
           iconText: current ? "󰄵" : modelData.icon
           text: modelData.label
           tooltipText: current ? "Your answer now" : modelData.label + " and let the organiser know"
-          foreground: current ? Color.accent : editor.foreground
+          foreground: current ? Commons.Color.accent : editor.foreground
           fontFamily: editor.fontFamily
           onClicked: editor.respond(modelData.answer, editor.series)
         }
@@ -1083,7 +1084,7 @@ Item {
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
       text: editor.error
-      color: Color.urgent
+      color: Commons.Color.urgent
       font.family: editor.fontFamily
       font.pixelSize: Style.font.bodySmall
     }
@@ -1111,7 +1112,7 @@ Item {
           tooltipText: !editor.schedules ? "Delete it from this calendar (nobody is emailed)"
                      : editor.invitation ? "Take it off your calendar (decline to tell the organiser)"
                      : "Delete it; guests get a cancellation"
-          foreground: editor.confirmingDelete ? Color.urgent : editor.foreground
+          foreground: editor.confirmingDelete ? Commons.Color.urgent : editor.foreground
           fontFamily: editor.fontFamily
           onClicked: {
             if (editor.confirmingDelete) editor.remove(editor.series)

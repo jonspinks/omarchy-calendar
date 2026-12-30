@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 import "Typing.js" as Typing
@@ -115,7 +116,7 @@ PanelKeyCatcher {
             anchors.baseline: heroDate.baseline
             text: "󰃭"
             color: heroMouse.containsMouse
-              ? Style.hoverStateColor(p.contentForeground, Color.accent)
+              ? Style.hoverStateColor(p.contentForeground, Commons.Color.accent)
               : p.contentForeground
             font.family: p.contentFontFamily
             // Decorative, and deliberately outside the Style.font.*
@@ -130,7 +131,7 @@ PanelKeyCatcher {
             anchors.verticalCenter: parent.verticalCenter
             text: Qt.formatDate(p.today, "MMMM d")
             color: heroMouse.containsMouse
-              ? Style.hoverStateColor(p.contentForeground, Color.accent)
+              ? Style.hoverStateColor(p.contentForeground, Commons.Color.accent)
               : p.contentForeground
             font.family: p.contentFontFamily
             font.pixelSize: 52
@@ -294,7 +295,7 @@ PanelKeyCatcher {
               width: Math.round(parent.width * p.yearDone)
               height: parent.height
               radius: parent.radius
-              color: Style.selectedStateColor(p.contentForeground, Color.accent)
+              color: Style.selectedStateColor(p.contentForeground, Commons.Color.accent)
 
               Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             }
@@ -352,7 +353,7 @@ PanelKeyCatcher {
               width: Math.round(parent.width * p.lifeDone)
               height: parent.height
               radius: parent.radius
-              color: Style.selectedStateColor(p.contentForeground, Color.accent)
+              color: Style.selectedStateColor(p.contentForeground, Commons.Color.accent)
 
               Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             }
@@ -524,14 +525,14 @@ PanelKeyCatcher {
               height: Style.space(16)
               radius: Style.cornerRadius
               color: weekStartMouse.containsMouse
-                ? Style.hoverFillFor(p.contentForeground, Color.accent)
+                ? Style.hoverFillFor(p.contentForeground, Commons.Color.accent)
                 : "transparent"
 
               Text {
                 anchors.centerIn: parent
                 text: "W"
                 color: weekStartMouse.containsMouse
-                  ? Style.hoverStateColor(p.contentForeground, Color.accent)
+                  ? Style.hoverStateColor(p.contentForeground, Commons.Color.accent)
                   : Qt.darker(p.contentForeground, 1.9)
                 font.family: p.contentFontFamily
                 font.pixelSize: Style.font.caption
@@ -620,13 +621,13 @@ PanelKeyCatcher {
                   // over a grid this quiet. The selected day, when it
                   // isn't today, gets a quieter fill.
                   color: dayMouse.containsMouse
-                    ? Style.hoverFillFor(p.contentForeground, Color.accent)
+                    ? Style.hoverFillFor(p.contentForeground, Commons.Color.accent)
                     : (selected && !modelData.today
                       ? Qt.rgba(p.contentForeground.r, p.contentForeground.g, p.contentForeground.b, 0.08)
                       : "transparent")
                   border.width: modelData.today || selected ? Style.spacing.hairline : 0
                   border.color: modelData.today
-                    ? Style.normalBorderFor(p.contentForeground, Color.accent)
+                    ? Style.normalBorderFor(p.contentForeground, Commons.Color.accent)
                     : Qt.rgba(p.contentForeground.r, p.contentForeground.g, p.contentForeground.b, 0.25)
 
                   MouseArea {
@@ -799,7 +800,7 @@ PanelKeyCatcher {
               width: agenda.width
               height: Math.max(eventText.implicitHeight, rowButtons.visible ? rowButtons.height : 0) + Style.space(8)
               radius: Style.cornerRadius
-              color: rowMouse.containsMouse ? Style.hoverFillFor(p.contentForeground, Color.accent) : "transparent"
+              color: rowMouse.containsMouse ? Style.hoverFillFor(p.contentForeground, Commons.Color.accent) : "transparent"
               opacity: modelData.declined ? 0.5 : 1
 
               Rectangle {
