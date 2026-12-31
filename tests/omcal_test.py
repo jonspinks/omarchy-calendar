@@ -3,14 +3,16 @@
     python3 -B -m unittest discover -s tests -p '*_test.py'
 """
 import os
+import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 from omcal.model import find_join, parse_instant, plain_notes, utc_iso  # noqa: E402
 from omcal.sync import dedupe, with_notes  # noqa: E402
 from omcal import google, graph  # noqa: E402
-from omcal import files  # noqa: E402
+from omcal import auth, files, sync  # noqa: E402
 import io  # noqa: E402
 import tempfile  # noqa: E402
 
@@ -215,6 +217,62 @@ class Files(unittest.TestCase):
                 return b" "
         with self.assertRaises(files.ReplyTooLarge):
             files.read_reply(Trickle(), limit=10 ** 9, deadline=0.2)
+
+
+class Keyring(unittest.TestCase):
+    """What a sync says when the keyring won't hand over a sign-in. "signin" puts
+    up the Sign in card, so it is only for a sign-in that really isn't there."""
+
+    def sync(self, lookup, search=(0, "", "")):
+        """The account's (status, error) with secret-tool answering (exit code,
+        stdout, stderr) per command, or raising what it's given."""
+        def secret_tool(args, **kw):
+            self.assertLessEqual(kw["timeout"], 120)
+            reply = {"lookup": lookup, "search": search}[args[1]]
+            if isinstance(reply, Exception):
+                raise reply
+            return subprocess.CompletedProcess(args, *reply)
+
+        account = {"name": "work", "provider": "caldav", "url": "https://example.test/u/", "user": "me"}
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(sync, "CACHE", cache), \
+                mock.patch.object(auth.subprocess, "run", side_effect=secret_tool):
+            st = sync.sync_account(account, False, lambda *_: None)
+        return st["status"], st["error"]
+
+    def test_no_saved_sign_in_asks_for_one(self):
+        self.assertEqual(self.sync((1, "", "")), ("signin", "no saved sign-in for 'work'"))
+
+    def test_a_locked_keyring_is_not_a_lapsed_sign_in(self):
+        # As gnome-keyring answers once its password window was closed.
+        found = "[/1]\nlabel = Omarchy Calendar: work\nschema = org.freedesktop.Secret.Generic\n"
+        self.assertEqual(self.sync((1, "", ""), (0, found, "secret-tool: Cannot get secret of a locked object\n")),
+                         ("error", "the keyring is locked: unlock it and try again"))
+
+    def test_a_keyring_that_fails_says_why(self):
+        self.assertEqual(self.sync((1, "", "secret-tool: Cannot autolaunch D-Bus\n")),
+                         ("error", "the keyring can't be read (secret-tool: Cannot autolaunch D-Bus)"))
+        status, error = self.sync(subprocess.TimeoutExpired("secret-tool", 60))
+        self.assertEqual(status, "error")
+        self.assertIn("didn't answer", error)
+
+    def test_a_missing_secret_tool_is_not_being_offline(self):
+        self.assertEqual(self.sync(FileNotFoundError(2, "No such file or directory", "secret-tool")),
+                         ("error", "the keyring can't be reached (secret-tool: No such file or directory)"))
+
+    def test_an_unreadable_entry_asks_to_sign_in_again(self):
+        for entry in ("not json", '"a string"'):
+            status, error = self.sync((0, entry, ""))
+            self.assertEqual(status, "signin")
+            self.assertIn("can't be read", error)
+            self.assertNotIn(entry, error)
+
+    def test_signing_in_to_google_again_does_not_claim_the_client_secret_is_gone(self):
+        account = {"name": "home", "provider": "google", "clientId": "c", "email": "me@example.com"}
+        failed = subprocess.CompletedProcess([], 1, "", "secret-tool: Cannot autolaunch D-Bus\n")
+        with mock.patch.object(auth, "load_accounts", return_value=[account]), \
+                mock.patch.object(auth.subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(auth.KeyringError, "Cannot autolaunch D-Bus"):
+                auth.signin("home")
 
 
 if __name__ == "__main__":

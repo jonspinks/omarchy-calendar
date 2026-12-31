@@ -28,6 +28,13 @@ class AuthError(Exception):
     """A saved sign-in no longer works: the account needs adding again."""
 
 
+class KeyringError(RuntimeError):
+    """The desktop keyring is locked, missing or didn't answer: the sign-in itself may be fine."""
+
+
+KEYRING_TIMEOUT = 60  # seconds for secret-tool: it waits while you type the keyring's password
+
+
 class HttpError(RuntimeError):
     """An API answered with an HTTP error; .code is the status."""
 
@@ -88,28 +95,47 @@ def check_name(name):
 
 # ---------------------------------------------------------------- keyring
 
+def secret_tool(*args, data=None):
+    try:
+        return subprocess.run(["secret-tool", *args], input=data, text=True, capture_output=True,
+                              timeout=KEYRING_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise KeyringError("the keyring didn't answer in %d s: unlock it and try again" % KEYRING_TIMEOUT)
+    except OSError as e:
+        raise KeyringError("the keyring can't be reached (secret-tool: %s)" % (e.strerror or e))
+
+
 def secret_store(name, data):
-    p = subprocess.run(
-        ["secret-tool", "store", "--label", "Omarchy Calendar: " + name,
-         "service", APP, "account", name],
-        input=json.dumps(data), text=True, capture_output=True)
+    p = secret_tool("store", "--label", "Omarchy Calendar: " + name,
+                    "service", APP, "account", name, data=json.dumps(data))
     if p.returncode != 0:
         # Raised, not fatal: the sync saves Microsoft's rotated tokens with nobody
         # at the keyboard, and a locked keyring must fail that account alone.
-        raise AuthError("could not save to the keyring: " + (p.stderr.strip() or "secret-tool failed"))
+        raise KeyringError("could not save to the keyring (%s)" % (p.stderr.strip() or "secret-tool failed"))
 
 
 def secret_load(name):
-    p = subprocess.run(["secret-tool", "lookup", "service", APP, "account", name],
-                       text=True, capture_output=True)
-    if p.returncode != 0 or not p.stdout:
+    entry = ("service", APP, "account", name)
+    p = secret_tool("lookup", *entry)
+    if p.returncode != 0 and p.stderr.strip():
+        raise KeyringError("the keyring can't be read (%s)" % p.stderr.strip())
+    # Closing the keyring's password window looks just like having no entry:
+    # exit 1, not a word. A search lists the entry even while it is locked.
+    if p.returncode != 0 and secret_tool("search", *entry).stdout.strip():
+        raise KeyringError("the keyring is locked: unlock it and try again")
+    if p.returncode != 0 or not p.stdout.strip():
         raise AuthError("no saved sign-in for %r" % name)
-    return json.loads(p.stdout)
+    try:
+        data = json.loads(p.stdout)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise AuthError("the saved sign-in for %r can't be read; sign in again" % name)
+    return data
 
 
 def secret_clear(name):
-    subprocess.run(["secret-tool", "clear", "service", APP, "account", name],
-                   capture_output=True)
+    secret_tool("clear", "service", APP, "account", name)
 
 
 # ------------------------------------------------------------------ HTTP
