@@ -181,6 +181,13 @@ def fetch(account, tok, cal, window, delta_link=None, me=""):
                     e = full_event(tok, e["id"])
                     if not e:
                         continue   # keep the copy we have rather than a half-empty one
+                if e.get("type") == "seriesMaster":
+                    # The delta sends a series' master next to its occurrences.
+                    # It carries the first one's time, so kept it is a double
+                    # that edits or deletes the whole series. Removed, not just
+                    # skipped: a one-off made to repeat keeps its id.
+                    removed.append(uid)
+                    continue
                 events.append(normalise(account, cal, e, me))
         if r.get("@odata.nextLink"):
             url = r["@odata.nextLink"]
