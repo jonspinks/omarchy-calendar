@@ -145,7 +145,7 @@ def sync_account(a, full, log):
         status, error = "signin", str(e)
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
         status, error = "offline", str(getattr(e, "reason", e))
-    except auth.HttpError as e:
+    except (auth.HttpError, auth.KeyringError) as e:
         status, error = "error", str(e)
     st["status"], st["error"] = status, error
     write_private(path, st)
