@@ -102,14 +102,15 @@ def sync_account(a, full, log):
                     cursor = None
                 stale = a["provider"] == "google" and now - prev.get("fullAt", 0) > GOOGLE_FULL_EVERY
                 whole = full or moved or not cursor or stale
+                unread = []
                 try:
                     try:
-                        events, removed, cursor = _fetch(a, prov, tok, cal, window, None if whole else cursor, st)
+                        events, removed, cursor = _fetch(a, prov, tok, cal, window, None if whole else cursor, st, unread)
                     except (graph.DeltaExpired, auth.HttpError) as e:
                         if whole or (isinstance(e, auth.HttpError) and e.code != 410):
                             raise
-                        whole = True
-                        events, removed, cursor = _fetch(a, prov, tok, cal, window, None, st)
+                        whole, unread = True, []
+                        events, removed, cursor = _fetch(a, prov, tok, cal, window, None, st, unread)
                 except auth.HttpError as e:
                     # This calendar alone: it keeps the events it had, and
                     # without a cursor it is fetched whole next time.
@@ -120,13 +121,19 @@ def sync_account(a, full, log):
                     log("  %s / %s: couldn't sync (%s)" % (a["name"], name, e))
                     continue
                 if whole:
-                    st["events"] = {u: e for u, e in st["events"].items() if e["calendar"] != cal["id"]}
+                    st["events"] = {u: e for u, e in st["events"].items() if e["calendar"] != cal["id"] or u in unread}
                 for u in removed:
                     st["events"].pop(u, None)
                 for e in events:
                     st["events"][e["uid"]] = with_notes(e, st["events"].get(e["uid"]))
                 st["calendars"][cal["id"]] = dict(cal, cursor=cursor,
                                                   fullAt=now if whole else prev.get("fullAt", now))
+                if unread:
+                    # The rest is up to date; these keep the copy they had. No
+                    # cursor, so the next sync reads the whole calendar again.
+                    reason = "%d event%s couldn't be read" % (len(unread), "" if len(unread) == 1 else "s")
+                    failed.append("%s: %s" % (cal.get("name") or cal["id"], reason))
+                    st["calendars"][cal["id"]].update(cursor=None, error=reason)
                 log("  %s / %s: %s, %d changed, %d removed" % (a["name"], cal["name"] or cal["id"],
                     "full" if whole else "delta", len(events), len(removed)))
             st["windowDay"], st["window"] = day, window
@@ -171,14 +178,14 @@ def with_notes(fresh, stored):
     return fresh
 
 
-def _fetch(a, prov, tok, cal, window, cursor, st):
+def _fetch(a, prov, tok, cal, window, cursor, st, unread):
     if prov is google:
         events, removed, at = google.fetch(a["name"], tok, cal, window, cursor)
         return events, removed, google.since(at)
     if prov is caldav:
         return caldav.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""),
                             st.get("scheduling", True) is not False, caldav.extra_addresses(a))
-    return graph.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""))
+    return graph.fetch(a["name"], tok, cal, window, cursor, a.get("email", ""), unread)
 
 
 def publish(accounts, states):
