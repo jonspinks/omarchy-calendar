@@ -432,6 +432,18 @@ END:VCALENDAR""")
         self.assertEqual(len(self.server.writes()), 1)   # tried once, not again
         self.assertIn("PARTSTAT=NEEDS-ACTION", self.server.text("invite.ics"))
 
+    def test_an_event_that_comes_in_cut_short_is_not_written_back(self):
+        # Saved from half a file, the event would lose its guests and alarms on the server.
+        whole, etag = self.server.files[HOME + "work/single.ics"]
+        cuts = [whole[:whole.index(end)] for end in ("ORGANIZER", "END:VEVENT", "END:VCALENDAR")]
+        # In the middle of a note that names the last line itself.
+        cuts.append(whole[:whole.index("DESCRIPTION")] + "DESCRIPTION:a file ends in END:VCALENDAR")
+        for text in cuts:
+            self.server.files[HOME + "work/single.ics"] = (text, etag)
+            with self.assertRaisesRegex(edit.EditError, "cut short"):
+                edit.update("F/work/single-1@example.com", title="Renamed")
+        self.assertEqual(self.server.writes(), [])
+
     def test_one_occurrence_becomes_an_override(self):
         uid = "F/work/standup@example.com@20261019T140000Z"
         self.assertTrue(self.state()[uid]["editable"])

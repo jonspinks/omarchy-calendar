@@ -24,6 +24,7 @@ Nothing here trusts a path to be what its name says:
 
 import contextlib
 import functools
+import http.client
 import json
 import os
 import signal
@@ -163,6 +164,9 @@ def read_reply(resp, limit=MAX_REPLY, deadline=REPLY_DEADLINE, cut=False):
                     raise ReplyTooLarge("the reply took longer than %d s" % deadline)
                 raise
             if not chunk:
+                # http.client says nothing when a body ends before its Content-Length.
+                if not cut and getattr(resp, "length", None):
+                    raise BrokenReply("the reply broke off after %d bytes" % size)
                 return b"".join(chunks)
             size += len(chunk)
             if size > limit:
@@ -203,18 +207,38 @@ def deadline(seconds):
 
 
 def within_deadline(fn, seconds=REPLY_DEADLINE):
-    """A request function run within `seconds`: connect, headers and body."""
+    """A request function run within `seconds`: connect, headers and body.
+
+    http.client's own errors aren't OSErrors, so nobody who expects a network
+    failure would catch them: here they become one."""
     @functools.wraps(fn)
     def timed(*args, **kwargs):
         with deadline(seconds):
-            return fn(*args, **kwargs)
+            try:
+                return fn(*args, **kwargs)
+            except http.client.HTTPException as e:
+                raise BrokenReply("the reply couldn't be read (%s)" % (str(e).strip() or type(e).__name__))
     return timed
 
 
-def reply_json(resp, limit=MAX_REPLY):
+def reply_json(resp, limit=MAX_REPLY, empty=True):
+    """A reply's JSON object, or None for an empty one: with empty=False, where
+    that's no answer, BrokenReply instead."""
     raw = read_reply(resp, limit)
-    return json.loads(raw) if raw.strip() else None
+    if empty and not raw.strip():
+        return None
+    try:
+        out = json.loads(raw)
+    except ValueError as e:
+        raise BrokenReply("the reply wasn't whole JSON (%s)" % e)
+    if not isinstance(out, dict):   # every API here answers with one; "null" would read as nothing there
+        raise BrokenReply("the reply wasn't a JSON object")
+    return out
 
 
 class ReplyTooLarge(OSError):
     """A reply past the size or time cap: treated like a network failure."""
+
+
+class BrokenReply(ConnectionError):
+    """A reply that broke off, or isn't what a server sends: a network failure."""

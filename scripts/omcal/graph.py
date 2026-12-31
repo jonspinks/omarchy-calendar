@@ -37,7 +37,7 @@ def _get(url, tok, prefer="odata.maxpagesize=100"):
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok, "Prefer": prefer})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return files.reply_json(r)
+            return files.reply_json(r, empty=False)
     except urllib.error.HTTPError as e:
         if e.code == 410:
             raise DeltaExpired()
