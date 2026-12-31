@@ -4,11 +4,12 @@
 """
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-from omcal import graph  # noqa: E402
+from omcal import auth, files, graph, sync  # noqa: E402
 
 CAL = {"id": "cal", "editable": True}
 WINDOW = ("2026-09-01T00:00:00Z", "2026-12-01T00:00:00Z")
@@ -62,6 +63,78 @@ class PartialDeltaItems(unittest.TestCase):
         events, calls = self.run_fetch([partial], {})
         self.assertEqual(events, [])
         self.assertEqual(len(calls), 1)
+
+
+
+class UnreadableItems(unittest.TestCase):
+    """An event Graph won't hand over in full is never quietly dropped."""
+    PART = {k: full("occ1")[k] for k in ("id", "start", "end")}
+
+    def setUp(self):
+        self.replies, self.lookups, self.slept = [], 0, []
+        self.items = [self.PART, full("occ2")]
+        for p in (mock.patch.object(graph, "_get", self.get),
+                  mock.patch.object(graph.time, "sleep", self.slept.append)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def get(self, url, tok, prefer="odata.maxpagesize=100"):
+        if "/delta" in url or url == "next":
+            return {"value": self.items, "@odata.deltaLink": "next"}
+        self.lookups += 1
+        r = self.replies.pop(0) if self.replies else full(url.rsplit("/", 1)[1])
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    def fetch(self):
+        unread = []
+        events, removed, _ = graph.fetch("Work", "tok", CAL, WINDOW, None, "", unread)
+        return [e["uid"][-4:] for e in events], removed, unread
+
+    def test_a_busy_server_is_asked_again(self):
+        self.replies = [auth.HttpError("g", 429), ConnectionResetError()]
+        self.assertEqual(self.fetch(), (["occ1", "occ2"], [], []))
+        self.assertEqual(self.slept, [1, 3])
+
+    def test_what_still_fails_is_reported_and_only_waited_for_once(self):
+        self.items = [self.PART, dict(self.PART, id="occ3"), full("occ2")]
+        self.replies = [auth.HttpError("g", 503)] * 4
+        self.assertEqual(self.fetch(), (["occ2"], [], ["Work/cal/occ1", "Work/cal/occ3"]))
+        self.assertEqual((self.lookups, self.slept), (4, [1, 3]))
+
+    def test_a_refusal_is_not_asked_again(self):
+        self.replies = [auth.HttpError("g", 403)]
+        self.assertEqual(self.fetch()[2], ["Work/cal/occ1"])
+        self.assertEqual(self.lookups, 1)
+
+    def test_a_deleted_event_is_removed(self):
+        self.replies = [auth.HttpError("g", 404)]
+        self.assertEqual(self.fetch(), (["occ2"], ["Work/cal/occ1"], []))
+
+    def test_out_of_time_or_offline_stops_the_fetch(self):
+        self.replies = [files.ReplyTooLarge("late")]
+        self.assertRaises(files.ReplyTooLarge, self.fetch)
+        self.assertEqual(self.lookups, 1)
+        self.replies = [ConnectionResetError()] * 3
+        self.assertRaises(ConnectionResetError, self.fetch)
+
+    def test_a_full_sync_keeps_the_saved_copy_and_says_so(self):
+        account = {"name": "Work", "provider": "microsoft", "email": "me@work.example"}
+        cal = dict(CAL, name="Calendar", primary=True)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(sync, "CACHE", tmp), \
+                mock.patch.object(auth, "ms_access", lambda a: "tok"), \
+                mock.patch.object(auth, "hidden_calendars", lambda: {}), \
+                mock.patch.object(graph, "calendars", lambda tok: [cal]):
+            def run(full_sync):
+                st = sync.sync_account(account, full_sync, lambda line: None)
+                return st["status"], sorted(u[-4:] for u in st["events"]), st["calendars"]["cal"]["cursor"], st["error"]
+
+            self.assertEqual(run(True), ("ok", ["occ1", "occ2"], "next", ""))
+            self.replies = [auth.HttpError("g", 503)] * 3
+            self.assertEqual(run(True), ("error", ["occ1", "occ2"], None, "Calendar: 1 event couldn't be read"))
+            self.assertEqual(run(False), ("ok", ["occ1", "occ2"], "next", ""))
 
 
 if __name__ == "__main__":

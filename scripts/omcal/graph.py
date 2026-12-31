@@ -12,6 +12,7 @@ all-day date with an exclusive end, the same convention as Google.
 """
 
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -147,22 +148,46 @@ def partial(e):
     return any(k not in e for k in IDENTITY_FIELDS)
 
 
-def full_event(tok, event_id):
-    """The whole event, in UTC like the delta, or None if it can't be read."""
+RETRY_WAITS = (1, 3)   # seconds before each new try at reading one event
+
+
+def full_event(tok, event_id, waits=RETRY_WAITS):
+    """The whole event, in UTC like the delta, or None if it no longer exists.
+
+    A busy server (429, 5xx) or a dropped connection is tried again after each
+    of `waits`. What still fails is raised, so the caller can tell an event it
+    couldn't read from one that is gone.
+    """
     from .auth import HttpError
-    try:
-        return _get(API + "/me/events/" + urllib.parse.quote(event_id, safe=""), tok,
-                    prefer='outlook.timezone="UTC"')
-    except (HttpError, DeltaExpired, OSError):
-        return None
+    url = API + "/me/events/" + urllib.parse.quote(event_id, safe="")
+    for wait in (*waits, None):
+        try:
+            return _get(url, tok, prefer='outlook.timezone="UTC"')
+        except DeltaExpired:
+            return None
+        except files.ReplyTooLarge:
+            raise   # out of time: trying again would outlast the deadline
+        except HttpError as e:
+            if e.code == 404:
+                return None
+            if wait is None or not (e.code == 429 or e.code >= 500):
+                raise
+        except OSError:
+            if wait is None:
+                raise
+        time.sleep(wait)
 
 
-def fetch(account, tok, cal, window, delta_link=None, me=""):
+def fetch(account, tok, cal, window, delta_link=None, me="", unread=None):
     """Returns (events, removed_ids, next_delta_link).
 
     With no delta_link this is a full fetch of the window, and starts a delta.
     me is the account's own address, to find you in each guest list.
+    unread, a list, is given the uid of each event the server wouldn't hand
+    over: neither changed nor removed, so the caller keeps the copy it has.
     """
+    from .auth import HttpError
+    waits = RETRY_WAITS
     if delta_link:
         url = delta_link
     else:
@@ -178,9 +203,16 @@ def fetch(account, tok, cal, window, delta_link=None, me=""):
                 removed.append(uid)
             elif "start" in e:
                 if partial(e):
-                    e = full_event(tok, e["id"])
+                    try:
+                        e = full_event(tok, e["id"], waits)
+                    except HttpError:
+                        waits = ()   # don't wait again for every other event
+                        if unread is not None:
+                            unread.append(uid)
+                        continue
                     if not e:
-                        continue   # keep the copy we have rather than a half-empty one
+                        removed.append(uid)
+                        continue
                 events.append(normalise(account, cal, e, me))
         if r.get("@odata.nextLink"):
             url = r["@odata.nextLink"]
