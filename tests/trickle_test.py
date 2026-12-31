@@ -1,13 +1,16 @@
 """A server that trickles its reply can't keep a request (and the sync lock)
-past the deadline (HANCORE, marketplace #13263).
+past the deadline (HANCORE, marketplace #13263), and one whose reply breaks
+off can't stop the sync.
 
 Each test runs a local server on 127.0.0.1 that sends a byte at a time, well
-inside the socket timeout, and checks the request gives up on time.
+inside the socket timeout, and checks the request gives up on time; or one
+that sends part of a reply and hangs up.
 """
 
 import os
 import socketserver
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -16,7 +19,7 @@ import urllib.request
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-from omcal import auth, caldav, files, sync  # noqa: E402
+from omcal import auth, caldav, files, graph, sync  # noqa: E402
 
 
 class Trickle(socketserver.BaseRequestHandler):
@@ -26,6 +29,7 @@ class Trickle(socketserver.BaseRequestHandler):
 
     def handle(self):
         try:
+            self.request.recv(65536)   # hanging up on an unread request would reset the connection
             self.request.sendall(self.head)
             for b in self.drip:
                 time.sleep(self.gap)
@@ -38,7 +42,7 @@ def serve(head, drip, gap=0.05):
     handler = type("H", (Trickle,), {"head": head, "drip": drip, "gap": gap})
     srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
     srv.daemon_threads = True
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, args=(0.01,), daemon=True).start()
     return srv, "http://127.0.0.1:%d/" % srv.server_address[1]
 
 
@@ -92,6 +96,56 @@ class TrickleTest(unittest.TestCase):
             self.assertIsNotNone(sock)
             self.assertEqual(files.read_reply(r, limit=3, cut=True), b"abc")
             self.assertEqual(sock.gettimeout(), 30)
+
+
+OK = b"HTTP/1.1 200 OK\r\nConnection: close\r\n"
+
+
+class BrokenReplyTest(unittest.TestCase):
+    """Every request, answered with half a reply: a network failure (an OSError)."""
+
+    def ask(self, reply, request):
+        srv, url = serve(reply, b"")
+        try:
+            return request(url)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_a_reply_that_breaks_off_is_a_network_failure(self):
+        def dav(url):
+            return caldav.Session(url, "me", "pw").send("GET", url)
+
+        for reply in (b"NOT HTTP\r\n\r\n",
+                      OK + b"Content-Length: 90\r\n\r\nBEGIN:VCALENDAR\r\n",
+                      OK + b"Transfer-Encoding: chunked\r\n\r\n20\r\nBEGIN:VCALENDAR\r\n"):
+            with self.assertRaises(files.BrokenReply, msg=reply):
+                self.ask(reply, dav)
+        self.assertIsInstance(files.BrokenReply(""), OSError)
+        self.assertEqual(self.ask(OK + b"Content-Length: 5\r\n\r\nhello", dav)[2], b"hello")
+
+    def test_half_or_no_json_is_a_network_failure(self):
+        requests = {"form": lambda url: auth.post_form(url, {}), "get": lambda url: auth.get_json(url, "t"),
+                    "graph": lambda url: graph._get(url, "t")}
+        for name, request in requests.items():
+            for body in (b'{"access_token":"abc', b"<html>Sign in to the wifi</html>", b"", b"null", b"[]", b'"ok"'):
+                with self.assertRaises(files.BrokenReply, msg=(name, body)):
+                    self.ask(OK + b"\r\n" + body, request)
+        # A write may be answered with nothing at all.
+        self.assertIsNone(self.ask(OK + b"\r\n", lambda url: auth.send_json("DELETE", url, "t")))
+        # An error with nothing in it keeps its code.
+        with self.assertRaisesRegex(auth.HttpError, "answered HTTP 503"):
+            self.ask(b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n", requests["form"])
+
+    def test_the_account_is_offline_and_keeps_its_events(self):
+        kept = {"work/c/e1": {"uid": "work/c/e1", "calendar": "c"}}
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(sync, "CACHE", cache), \
+                mock.patch.object(auth, "secret_load", return_value={"password": "pw"}):
+            sync.write_private(os.path.join(cache, "state-work.json"), {"calendars": {}, "events": kept})
+            st = self.ask(OK + b"Transfer-Encoding: chunked\r\n\r\nff\r\n<multi", lambda url: sync.sync_account(
+                {"name": "work", "provider": "caldav", "url": url, "user": "me"}, False, lambda *_: None))
+        self.assertEqual(st["status"], "offline")
+        self.assertEqual(st["events"], kept)
 
 
 class AccountDeadlineTest(unittest.TestCase):

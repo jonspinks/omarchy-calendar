@@ -126,11 +126,11 @@ def post_form(url, fields):
                                  headers={"Content-Type": "application/x-www-form-urlencoded"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
-            return files.reply_json(r)
+            return files.reply_json(r, empty=False)
     except urllib.error.HTTPError as e:
         # A token endpoint says why in a small JSON error body.
         try:
-            return files.reply_json(e, limit=64 * 1024)
+            return files.reply_json(e, limit=64 * 1024, empty=False)
         except Exception:
             raise HttpError(urllib.parse.urlsplit(url).netloc, e.code)
 
@@ -140,7 +140,7 @@ def get_json(url, token):
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
-            return files.reply_json(r)
+            return files.reply_json(r, empty=False)
     except urllib.error.HTTPError as e:
         raise HttpError(urllib.parse.urlsplit(url).netloc, e.code, error_text(e))
 

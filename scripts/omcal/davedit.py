@@ -52,9 +52,14 @@ def _read(session, href):
             raise auth.Conflict("the event is no longer on the server; close it to see the latest")
         raise
     try:
-        return icalwrite.Doc(raw.decode("utf-8")), headers.get("etag", "")
+        doc = icalwrite.Doc(raw.decode("utf-8"))
+        whole = doc.calendar.tail   # its END line, there only if all inside it was closed too
     except (UnicodeDecodeError, ValueError) as e:
         raise EditError("the server's copy of this event can't be read (%s); change it in its own app" % e)
+    if not whole:
+        # Half a file, put back with a change, would lose the rest of the event.
+        raise EditError("the server's copy of this event came in cut short; sync and try again")
+    return doc, headers.get("etag", "")
 
 
 def _check(e):
