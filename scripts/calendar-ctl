@@ -53,12 +53,16 @@ and on a server that sends none (no calendar-auto-schedule, as on Radicale)
 respond, --invite and --uninvite are refused rather than reach nobody.
 """
 
+import http.client
 import os
+import ssl
 import sys
+import urllib.error
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from omcal import files  # noqa: E402
 from omcal.auth import *  # noqa: E402,F401,F403
 from omcal.auth import AuthError, Conflict, HttpError  # noqa: E402
 
@@ -316,6 +320,38 @@ def main(argv):
         die("usage: see calendar-ctl --help")
 
 
+ACCOUNT_COMMANDS = {"test", "signin", "hide", "show", "respond", "create", "update", "delete",
+                    "add-google", "add-microsoft", "add-fastmail", "add-icloud", "add-caldav"}
+
+
+# What a request can end in when the network or the server is the trouble.
+NETWORK = (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ssl.SSLError,
+           files.ReplyTooLarge)
+
+
+def _target_account(argv):
+    """The account a command is for, or "" when that can't be told."""
+    if len(argv) < 3 or argv[1] not in ACCOUNT_COMMANDS:
+        return ""
+    name = argv[2].split("/", 1)[0]
+    if "--calendar" in argv[3:-1] and argv[argv.index("--calendar", 3) + 1].split("/", 1)[0] != name:
+        return ""   # a move to another account: either one may be down
+    return name
+
+
+def failure(argv, e):
+    """An error from the network or this computer as one plain line, never a traceback."""
+    if isinstance(e, BrokenPipeError) or not isinstance(e, NETWORK):
+        return str(e)   # a bad path, a full disk, a closed pipe: being online won't help
+    who = _target_account(argv) or "the server"
+    cert = getattr(e, "reason", e)
+    if isinstance(cert, ssl.SSLCertVerificationError):
+        return "can't trust the certificate of %s (%s)" % (who, cert.verify_message)
+    if isinstance(e, files.ReplyTooLarge):
+        return "can't reach %s (%s); try again" % (who, e)
+    return "can't reach %s; try again when you're online" % who
+
+
 WRITE_COMMANDS = {"respond", "create", "update", "delete"}
 
 
@@ -334,6 +370,8 @@ def run(argv):
         die(str(e))
     except (AuthError, RuntimeError) as e:
         die(str(e))
+    except (OSError, http.client.HTTPException) as e:
+        die(failure(argv, e))
 
 
 if __name__ == "__main__":
