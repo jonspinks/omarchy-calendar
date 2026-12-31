@@ -137,5 +137,29 @@ class UnreadableItems(unittest.TestCase):
             self.assertEqual(run(False), ("ok", ["occ1", "occ2"], "next", ""))
 
 
+class SeriesMasters(unittest.TestCase):
+    """The delta lists a series' master beside its occurrences; only those are events."""
+
+    def fetch(self, items, whole=None):
+        def fake_get(url, tok, prefer="odata.maxpagesize=100"):
+            return {"value": items, "@odata.deltaLink": "next"} if "/delta" in url else whole
+
+        with mock.patch.object(graph, "_get", fake_get):
+            events, removed, _ = graph.fetch("Work", "tok", CAL, WINDOW, None, "me@work.example")
+        return [e["uid"] for e in events], removed
+
+    def test_a_master_is_dropped_and_its_occurrences_kept(self):
+        master = dict(full("master"), type="seriesMaster", seriesMasterId=None)
+        moved = dict(full("occ2"), type="exception")
+        single = dict(full("one"), type="singleInstance", seriesMasterId=None)
+        self.assertEqual(self.fetch([master, full("occ1"), moved, single]),
+                         (["Work/cal/occ1", "Work/cal/occ2", "Work/cal/one"], ["Work/cal/master"]))
+
+    def test_a_partial_master_is_dropped_once_read_in_full(self):
+        part = {k: full("master")[k] for k in ("id", "start", "end")}
+        whole = dict(full("master"), type="seriesMaster", seriesMasterId=None)
+        self.assertEqual(self.fetch([part], whole), ([], ["Work/cal/master"]))
+
+
 if __name__ == "__main__":
     unittest.main()
